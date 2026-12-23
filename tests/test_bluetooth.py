@@ -128,7 +128,7 @@ def test_page_shows_only_what_bluetooth_covers(config):
     monitor.sample(now)
     state = monitor.summary.now(now)
     assert state["simulated"] is False
-    assert state["fresh"] is state["grey"] is state["box"] is None
+    assert state["fresh"] is state["grey"] is state["box"] is state["air"] is None
     assert state["fridges"] == []
     assert state["solar"]["controllers"][0]["watts"] == 19
     assert state["solar"]["watts"] is None  # the other controller is silent

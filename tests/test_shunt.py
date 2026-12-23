@@ -189,6 +189,14 @@ def test_series_groups_must_be_complete():
 # History
 
 
+def test_outside_air_shows_the_range_of_the_last_day(monitor):
+    monitor.store.add(
+        [(NOW - 90000, {"air.1.temp_c": -5})]  # more than a day ago
+        + [(NOW - hours * 3600, {"air.1.temp_c": temp}) for hours, temp in ((20, 8), (9, 36), (0, 21))]
+    )
+    assert monitor.summary.now(NOW)["air"] == {"temp_c": 21, "low_c": 8, "high_c": 36}
+
+
 def test_history_survives_a_restart(config):
     first = Monitor(config)
     first.backfill(NOW)

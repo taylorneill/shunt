@@ -10,8 +10,9 @@
   --solar: #f2a600;
   --battery: #008a17;
   --temp-1: #6a4ce2;
-  --temp-2: #00b894;
-  --temp-3: #f47230;
+  --temp-2: #f47230;
+  --temp-3: #00b894;
+  --temp-4: #f2a600;
   --good: #0aac23;
   --critical: #dc3c3d;
   --badge: #fff0c9;
@@ -29,8 +30,9 @@
     --solar: #d28e05;
     --battery: #0aac23;
     --temp-1: #9887ef;
-    --temp-2: #00a888;
-    --temp-3: #e76624;
+    --temp-2: #e76624;
+    --temp-3: #00a888;
+    --temp-4: #d28e05;
     --badge: #453200;
     --badge-text: #ffe2a0;
   }
@@ -82,6 +84,7 @@ section { margin-bottom: 28px; }
 
 .tiles { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (min-width: 640px) { .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 960px) { .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 /* Two label, value and note columns side by side */
 .tiles .wide { grid-column: span 2; display: grid; grid-auto-flow: column; grid-template: repeat(3, auto) / repeat(2, minmax(0, 1fr)); align-content: start; column-gap: 16px; }
 .tiles .value { font-size: 1.75rem; font-weight: 650; line-height: 1.25; }

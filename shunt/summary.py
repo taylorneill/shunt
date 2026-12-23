@@ -1,7 +1,7 @@
 """Turns raw readings into what the dashboard shows: totals, forecasts, series."""
 
 from .config import Config
-from .metrics import BOX_TEMP, FAN_ON, expected
+from .metrics import AIR_TEMP, BOX_TEMP, FAN_ON, expected
 from .store import Store
 
 HOUR = 3600
@@ -102,6 +102,16 @@ class Summary:
             ),
         }
 
+    def _air(self, temp: float | None, now: float) -> dict:
+        """Outside temperature, with the range over the last day in 10-minute averages."""
+        day = self.store.averages([AIR_TEMP], int(now) + 1 - DAY, 600, DAY // 600)[AIR_TEMP]
+        known = [value for value in day if value is not None]
+        return {
+            "temp_c": temp,
+            "low_c": min(known, default=None),
+            "high_c": max(known, default=None),
+        }
+
     def _run_time(self, bank: dict, now: float) -> dict:
         """Hours until the batteries are empty.
 
@@ -183,6 +193,7 @@ class Summary:
             },
             "battery": bank | self._run_time(bank, now) | {"packs": packs},
             "box": {"temp_c": values[BOX_TEMP], "fan_on": values[FAN_ON]} if "box" in self.kinds else None,
+            "air": self._air(values[AIR_TEMP], now) if "air" in self.kinds else None,
             "fridges": devices("fridge", eq.fridges, ["temp_c"]) if "fridge" in self.kinds else [],
             "limits": {
                 "fan_on_c": self.config.fan.on_c,
@@ -211,6 +222,8 @@ class Summary:
         temps = {}
         if "box" in self.kinds:
             temps[BOX_TEMP] = "Battery box"
+        if "air" in self.kinds:
+            temps[AIR_TEMP] = "Outside air"
         if "fridge" in self.kinds:
             temps |= zip(self._names("fridge", "temp_c", eq.fridges), eq.fridges)
         temp_series = self.store.averages(list(temps), start, step, count)

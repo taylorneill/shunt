@@ -2,8 +2,8 @@
 
 camp = "Camp"
 # "simulator" makes up a camp. "bluetooth" reads the real controllers and batteries
-# listed under [bluetooth] at the end; water, fridge and battery box stay hidden
-# until their sensors exist.
+# listed under [bluetooth] at the end; water, fridge, battery box and
+# outside air stay hidden until their sensors exist.
 source = "simulator"
 timezone = "America/Los_Angeles"
 data_dir = "data"

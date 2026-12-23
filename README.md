@@ -1,8 +1,8 @@
 # Shunt
 
 A dashboard that measures and manages consumable resources at a Burning Man
-theme camp: fresh and grey water, solar power, batteries, and fridge and battery
-box temperatures.
+theme camp: fresh and grey water, solar power, batteries, and fridge, battery box
+and outside air temperatures.
 
 It runs on a small computer in camp, such as a Raspberry Pi. Phones on camp
 Wi-Fi open it directly. The internet is only needed for phone alerts and for
@@ -10,8 +10,8 @@ viewing from outside camp, so the dashboard keeps working when the connection
 drops.
 
 **Status:** the solar controllers and batteries can be read over Bluetooth, but this
-has not been tried on real equipment yet. Water, fridge and battery box readings
-exist only in the simulator.
+has not been tried on real equipment yet. Water, fridge, battery box and outside
+air readings exist only in the simulator.
 
 ## Run it
 

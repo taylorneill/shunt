@@ -5,7 +5,7 @@ import random
 from datetime import datetime
 
 from .config import Config
-from .metrics import BOX_TEMP, FAN_ON, KINDS
+from .metrics import AIR_TEMP, BOX_TEMP, FAN_ON, KINDS
 
 FRESH_LITRES_PER_DAY = 150
 GREY_SHARE = 0.6  # the rest is drunk, spilled or evaporates
@@ -60,7 +60,7 @@ class Simulator:
         self._water(hour, hours)
         watts, amps = self._power(now.date(), hour, hours)
         self._temperatures(hour, hours)
-        return self._read(watts, amps)
+        return self._read(hour, watts, amps)
 
     def _water(self, hour: float, hours: float) -> None:
         cap = self.config.equipment.tote_litres
@@ -119,10 +119,11 @@ class Simulator:
             target = 2.6 + 0.05 * max(0, outside_c(hour) - 20) + 0.3 * i
             self.fridge[i] += (target - self.fridge[i]) * (1 - math.exp(-hours * 2))
 
-    def _read(self, watts: list[float], amps: float) -> dict[str, float]:
+    def _read(self, hour: float, watts: list[float], amps: float) -> dict[str, float]:
         noise = self.random.gauss
         cap = self.config.equipment.tote_litres
         out = {BOX_TEMP: self.box + noise(0, 0.1), FAN_ON: float(self.fan)}
+        out[AIR_TEMP] = outside_c(hour) + noise(0, 0.2)
         for kind, levels in (("fresh", self.fresh), ("grey", self.grey)):
             for i, level in enumerate(levels, 1):
                 out[f"{kind}.{i}.litres"] = min(cap, max(0.0, level + noise(0, 1)))

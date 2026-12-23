@@ -3,7 +3,7 @@ import { chart, el, table } from "./chart.js";
 const STATE_MS = 10_000;
 const HISTORY_MS = 60_000;
 const $ = (id) => document.getElementById(id);
-const TEMP_COLORS = ["--temp-1", "--temp-2", "--temp-3"];
+const TEMP_COLORS = ["--temp-1", "--temp-2", "--temp-3", "--temp-4"];
 
 let hours = 24;
 let state = null;
@@ -102,12 +102,14 @@ function showState() {
   $("water").replaceChildren(...water);
   $("water-section").hidden = !water.length;
 
-  const { solar, battery, box } = state;
+  const { solar, battery, box, air } = state;
   const flow = battery.watts === null ? "Charge or drain unknown"
     : Math.abs(battery.watts) < 5 ? "Holding steady"
     : battery.watts > 0 ? "Charging" : "Draining";
   const fanAt = state.limits.fan_on_c;
   const alsoF = (v) => (v === null ? "" : ` ${fahrenheit(v)}`);
+  const airRange = !air || air.low_c === null ? ""
+    : `Last 24 h: ${number(air.low_c)} to ${number(air.high_c)}°C (${fahrenheit(air.low_c, 0).slice(0, -2)} to ${fahrenheit(air.high_c, 0)})`;
   const charge = [
     battery.left_wh === null ? "" : `${number(battery.left_wh / 1000, 1)} of ${number(battery.full_wh / 1000, 1)} kWh`,
     battery.volts === null ? "" : `${number(battery.volts, 1)} V`,
@@ -122,6 +124,7 @@ function showState() {
     tile("Battery charge", orMissing(battery.soc_pct, percent), charge),
     tile("Solar now", orMissing(solar.watts, watts),
       solar.today_wh === null ? "Today's total unknown" : `${number(solar.today_wh / 1000, 1)} kWh today`),
+    ...(air ? [tile("Outside air", orMissing(air.temp_c, celsius), airRange, alsoF(air.temp_c))] : []),
     ...state.fridges.map((f) => tile(f.name, orMissing(f.temp_c, celsius), `Alert above ${number(state.limits.fridge_high_c)}°C (${fahrenheit(state.limits.fridge_high_c, 0)})`, alsoF(f.temp_c))),
     ...(box ? [tile("Battery box", orMissing(box.temp_c, celsius),
       box.fan_on === null ? "Fan not reporting"

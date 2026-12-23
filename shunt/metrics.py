@@ -8,9 +8,10 @@ from .config import Config
 
 BOX_TEMP = "box.1.temp_c"
 FAN_ON = "box.1.fan_on"
+AIR_TEMP = "air.1.temp_c"
 
 
-KINDS = frozenset({"fresh", "grey", "solar", "battery", "fridge", "box"})
+KINDS = frozenset({"fresh", "grey", "solar", "battery", "fridge", "box", "air"})
 
 
 def expected(config: Config, kinds: frozenset[str] = KINDS) -> dict[str, str]:
@@ -28,6 +29,7 @@ def expected(config: Config, kinds: frozenset[str] = KINDS) -> dict[str, str]:
         ),
         ("fridge", eq.fridges, ["temp_c"]),
         ("box", ["Battery box"], ["temp_c", "fan_on"]),
+        ("air", ["Outside air"], ["temp_c"]),
     ):
         for number, label in enumerate(items if kind in kinds else [], 1):
             for reading in readings:
