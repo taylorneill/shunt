@@ -9,8 +9,8 @@ from zoneinfo import ZoneInfo
 
 @dataclass
 class Equipment:
-    fresh_totes: list[str] = field(default_factory=lambda: ["Fresh 1", "Fresh 2"])
-    grey_totes: list[str] = field(default_factory=lambda: ["Grey 1", "Grey 2"])
+    fresh_totes: list[str] = field(default_factory=lambda: ["Fresh"])
+    grey_totes: list[str] = field(default_factory=lambda: ["Grey"])
     tote_litres: float = 1000
     controllers: list[str] = field(default_factory=lambda: ["Solar 1", "Solar 2"])
     batteries: list[str] = field(
