@@ -10,7 +10,7 @@ let state = null;
 let past = null;
 
 const number = (value, digits = 0) =>
-  value === null ? "–" : value.toLocaleString("en", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  value === null ? "–" : value.toLocaleString("en", { minimumFractionDigits: digits, maximumFractionDigits: digits, signDisplay: "negative" }); // never "-0"
 const litres = (v) => `${number(v)} L`;
 const gallons = (v) => `${number(v === null ? null : v / 3.785411784)} gal`; // US gallons
 const fahrenheit = (v, digits = 1) => `${number(v === null ? null : v * 1.8 + 32, digits)}°F`;
@@ -19,6 +19,8 @@ const percent = (v) => `${number(v)}%`;
 const celsius = (v) => `${number(v, 1)}°C`;
 const bothVolumes = (v) => `${litres(v)} (${gallons(v)})`;
 const bothTemps = (v) => `${celsius(v)} (${fahrenheit(v)})`;
+// Negative while the battery drains.
+const power = (pack) => (pack.volts === null || pack.amps === null ? null : pack.volts * pack.amps);
 const orMissing = (value, format) => (value === null ? "No reading" : format(value));
 
 async function get(path) {
@@ -117,8 +119,8 @@ function showState() {
         : `Fan ${box.fan_on ? "on" : "off"}, starts at ${number(fanAt)}°C (${fahrenheit(fanAt, 0)})`,
       alsoF(box.temp_c))] : []));
 
-  const packs = table(["Battery", "Charge", "Health", "Capacity", "Temp", "Voltage", "Current"],
-    battery.packs.map((p) => [p.name, percent(p.soc_pct), percent(p.health_pct), `${number(p.capacity_ah)} Ah`,
+  const packs = table(["Battery", "Charge", "Power", "Health", "Capacity", "Temp", "Voltage", "Current"],
+    battery.packs.map((p) => [p.name, percent(p.soc_pct), watts(power(p)), percent(p.health_pct), `${number(p.capacity_ah)} Ah`,
       bothTemps(p.temp_c), `${number(p.volts, 2)} V`, `${number(p.amps, 1)} A`]));
   const controllers = table(["Controller", "Now", "Today"],
     solar.controllers.map((c) => [c.name, watts(c.watts), `${number(c.today_wh === null ? null : c.today_wh / 1000, 2)} kWh`]));
