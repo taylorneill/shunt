@@ -87,15 +87,15 @@ def checks(config: Config, state: dict) -> Iterator[Check]:
             _high(fridge["temp_c"], a.fridge_high_c, 0.5),
             a.fridge_minutes,
         )
-    box = state["box"]
-    fan = {None: "unknown", 0: "off"}.get(box["fan_on"], "on")
-    yield Check(
-        "box_hot",
-        "Battery box is too hot",
-        f"{_temperature(box['temp_c'])}. Fan is {fan}.",
-        _high(box["temp_c"], a.box_high_c, 2),
-        a.box_minutes,
-    )
+    if box := state["box"]:
+        fan = {None: "unknown", 0: "off"}.get(box["fan_on"], "on")
+        yield Check(
+            "box_hot",
+            "Battery box is too hot",
+            f"{_temperature(box['temp_c'])}. Fan is {fan}.",
+            _high(box["temp_c"], a.box_high_c, 2),
+            a.box_minutes,
+        )
 
 
 def _number(value: float | None, digits: int = 0) -> str:

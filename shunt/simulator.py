@@ -5,7 +5,7 @@ import random
 from datetime import datetime
 
 from .config import Config
-from .metrics import BOX_TEMP, FAN_ON
+from .metrics import BOX_TEMP, FAN_ON, KINDS
 
 FRESH_LITRES_PER_DAY = 150
 GREY_SHARE = 0.6  # the rest is drunk, spilled or evaporates
@@ -24,6 +24,7 @@ def water_weight(hour: float) -> float:
 
 class Simulator:
     simulated = True
+    kinds = KINDS
 
     def __init__(self, config: Config, previous: dict[str, float] | None = None):
         self.config = config

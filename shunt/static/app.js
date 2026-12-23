@@ -96,12 +96,13 @@ function showState() {
   if (state.fresh) water.push(waterCard("Fresh water", state.fresh, "--fresh", "left", "using"));
   if (state.grey) water.push(waterCard("Grey water", state.grey, "--grey", "until full", "adding"));
   $("water").replaceChildren(...water);
+  $("water-section").hidden = !water.length;
 
   const { solar, battery, box } = state;
   const flow = battery.watts === null ? "Charge or drain unknown"
     : Math.abs(battery.watts) < 5 ? "Holding steady"
     : `${battery.watts > 0 ? "Charging" : "Draining"} at ${watts(Math.abs(battery.watts))}`;
-  const fan = box.fan_on === null ? "Fan not reporting" : `Fan ${box.fan_on ? "on" : "off"}, starts at ${number(box.fan_at)}°C (${fahrenheit(box.fan_at, 0)})`;
+  const fanAt = state.limits.fan_on_c;
   const alsoF = (v) => (v === null ? "" : ` ${fahrenheit(v)}`);
   const stored = battery.left_wh === null ? ""
     : `${number(battery.left_wh / 1000, 1)} of ${number(battery.full_wh / 1000, 1)} kWh. `;
@@ -111,7 +112,10 @@ function showState() {
     tile("Solar now", orMissing(solar.watts, watts),
       solar.today_wh === null ? "Today's total unknown" : `${number(solar.today_wh / 1000, 1)} kWh today`),
     ...state.fridges.map((f) => tile(f.name, orMissing(f.temp_c, celsius), `Alert above ${number(state.limits.fridge_high_c)}°C (${fahrenheit(state.limits.fridge_high_c, 0)})`, alsoF(f.temp_c))),
-    tile("Battery box", orMissing(box.temp_c, celsius), fan, alsoF(box.temp_c)));
+    ...(box ? [tile("Battery box", orMissing(box.temp_c, celsius),
+      box.fan_on === null ? "Fan not reporting"
+        : `Fan ${box.fan_on ? "on" : "off"}, starts at ${number(fanAt)}°C (${fahrenheit(fanAt, 0)})`,
+      alsoF(box.temp_c))] : []));
 
   const packs = table(["Battery", "Charge", "Health", "Capacity", "Temp", "Voltage", "Current"],
     battery.packs.map((p) => [p.name, percent(p.soc_pct), percent(p.health_pct), `${number(p.capacity_ah)} Ah`,
@@ -122,18 +126,20 @@ function showState() {
 }
 
 function showHistory() {
-  const cards = $("charts");
-  while (cards.children.length < 4) cards.append(el("div", { className: "card" }));
   const paint = (list, colors) => list.map((s, i) => ({ ...s, color: colors[i % colors.length] }));
   const base = { start: past.start, step: past.step, timeZone: state.timezone };
-  const [water, solar, battery, temps] = cards.children;
-  chart(water, { ...base, title: "Water stored (L)", format: bothVolumes, series: paint(past.water, ["--fresh", "--grey"]) });
-  chart(battery, { ...base, title: "Battery charge (%)", format: percent, max: 100, series: paint(past.battery, ["--battery"]) });
-  chart(solar, { ...base, title: "Solar power (W)", format: watts, series: paint(past.solar, ["--solar"]) });
-  chart(temps, {
-    ...base, title: "Temperature (°C)", format: bothTemps, series: paint(past.temps, TEMP_COLORS),
-    limit: { value: state.box.fan_at, name: "Fan starts at" },
-  });
+  const plots = [
+    { title: "Water stored (L)", format: bothVolumes, series: paint(past.water, ["--fresh", "--grey"]) },
+    { title: "Solar power (W)", format: watts, series: paint(past.solar, ["--solar"]) },
+    { title: "Battery charge (%)", format: percent, max: 100, series: paint(past.battery, ["--battery"]) },
+    {
+      title: "Temperature (°C)", format: bothTemps, series: paint(past.temps, TEMP_COLORS),
+      limit: state.box && { value: state.limits.fan_on_c, name: "Fan starts at" },
+    },
+  ].filter((plot) => plot.series.length); // devices that are not set up have none
+  const cards = $("charts");
+  while (cards.children.length < plots.length) cards.append(el("div", { className: "card" }));
+  plots.forEach((plot, i) => chart(cards.children[i], { ...base, ...plot }));
 }
 
 async function refreshState() {

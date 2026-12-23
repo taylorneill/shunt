@@ -1,0 +1,153 @@
+"""Uses messages recorded from real devices by the victron-ble and aiobmsble projects."""
+
+import asyncio
+from types import SimpleNamespace
+
+import pytest
+from aiobmsble.bms.redodo_bms import BMS
+from bleak.backends.device import BLEDevice
+
+from shunt import bluetooth
+from shunt.bluetooth import Bluetooth
+from shunt.config import Bluetooth as Addresses
+from shunt.config import Config
+from shunt.server import Monitor
+
+KEY = "adeccb947395801a4dd45a2eaa44bf17"
+CONTROLLER = bytes.fromhex("100242a0016207adceb37b605d7e0ee21b24df5c")
+BATTERY = bytes.fromhex(
+    "000065019355aa0046660000bc670000f50cf70cfc0cfb0cf80cf20cfa0cf50c"
+    "0000000000000000000000000000000065faffff17001600feff00000000e91a"
+    "0429000000000000000000000000000000000000000000000000410064000000"
+    "030000005f010000a2"
+)
+
+
+def addresses(key=KEY):
+    return Addresses(
+        controllers=[{"address": f"AA:0{i}", "key": key} for i in (1, 2)],
+        batteries=[f"BB:0{i}" for i in range(1, 9)],
+    )
+
+
+@pytest.fixture
+def config(tmp_path):
+    return Config(source="bluetooth", data_dir=str(tmp_path), bluetooth=addresses())
+
+
+def advertise(source, address, data=None):
+    source.on_advertisement(
+        BLEDevice(address, None, None),
+        SimpleNamespace(manufacturer_data={0x02E1: data} if data else {}),
+    )
+
+
+def test_controller_broadcast_is_decoded(config):
+    source = Bluetooth(config)
+    advertise(source, "aa:02", CONTROLLER)
+    assert source.step(0, 0) == {"solar.2.watts": 19, "solar.2.today_wh": 30}
+    assert source.step(0, 0) == {}  # each reading is handed over once
+
+
+def test_strangers_and_other_victron_messages_are_ignored(config):
+    source = Bluetooth(config)
+    advertise(source, "CC:01", CONTROLLER)
+    advertise(source, "AA:01", b"\x02" + CONTROLLER[1:])
+    advertise(source, "AA:01", b"")
+    advertise(source, "AA:01", CONTROLLER[:6])
+    assert source.step(0, 0) == {}
+
+
+def test_wrong_key_is_reported_and_gives_no_readings(config, caplog):
+    config.bluetooth = addresses(key="00" * 16)
+    source = Bluetooth(config)
+    with caplog.at_level("INFO"):
+        advertise(source, "AA:01", CONTROLLER)
+        advertise(source, "AA:01", CONTROLLER)
+    assert source.step(0, 0) == {}
+    assert caplog.text.count("wrong key") == 1
+
+
+def test_battery_reply_is_decoded(monkeypatch):
+    async def reply(self, _command):
+        self._notification_handler(None, bytearray(BATTERY))
+
+    async def nothing(self, *_args):
+        pass
+
+    monkeypatch.setattr("aiobmsble.basebms.BleakClient", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(BMS, "_await_msg", reply)
+    monkeypatch.setattr(BMS, "_connect", nothing)
+    monkeypatch.setattr(BMS, "disconnect", nothing)
+    sample = asyncio.run(bluetooth.ask_battery(BLEDevice("BB:01", "PQ-12100", None)))
+    assert bluetooth.battery_readings(3, sample) == {
+        "battery.3.soc_pct": 65,
+        "battery.3.health_pct": 100,
+        "battery.3.capacity_ah": 105,
+        "battery.3.temp_c": 23,
+        "battery.3.volts": 26.556,
+        "battery.3.amps": -1.435,
+    }
+
+
+def test_one_bad_battery_does_not_stop_the_others(config, monkeypatch):
+    class Scanner:
+        def __init__(self, callback):
+            self.callback = callback
+
+        async def __aenter__(self):
+            for i in (1, 2, 4):  # battery 3 is out of range
+                self.callback(BLEDevice(f"BB:0{i}", None, None), SimpleNamespace(manufacturer_data={}))
+
+        async def __aexit__(self, *_):
+            pass
+
+    async def ask(device):
+        if device.address == "BB:01":
+            await asyncio.sleep(10)
+        return {"battery_level": 50}
+
+    monkeypatch.setattr(bluetooth, "BleakScanner", Scanner)
+    monkeypatch.setattr(bluetooth, "LISTEN_SECONDS", 0)
+    monkeypatch.setattr(bluetooth, "BATTERY_SECONDS", 0.05)
+    monkeypatch.setattr(bluetooth, "ask_battery", ask)
+    source = Bluetooth(config)
+    asyncio.run(source.cycle())
+    assert source.step(0, 0) == {"battery.2.soc_pct": 50, "battery.4.soc_pct": 50}
+
+
+def test_silent_batteries_do_not_make_the_controllers_look_stale(config):
+    slowest = bluetooth.LISTEN_SECONDS + bluetooth.BATTERY_SECONDS * len(config.equipment.batteries)
+    assert slowest + config.sample_seconds < config.stale_seconds
+
+
+def test_page_shows_only_what_bluetooth_covers(config):
+    monitor = Monitor(config)
+    advertise(monitor.source, "AA:01", CONTROLLER)
+    now = monitor.started + 1
+    monitor.sample(now)
+    state = monitor.summary.now(now)
+    assert state["simulated"] is False
+    assert state["fresh"] is state["grey"] is state["box"] is None
+    assert state["fridges"] == []
+    assert state["solar"]["controllers"][0]["watts"] == 19
+    assert state["solar"]["watts"] is None  # the other controller is silent
+    assert monitor.store.active_alerts() == {}  # too early to call it silent
+    monitor.sample(now + config.stale_seconds)
+    assert set(monitor.store.active_alerts()) >= {"missing.solar.2", "missing.battery.1"}
+    history = monitor.summary.history(now, 24)
+    assert history["water"] == history["temps"] == []
+    monitor.store.close()
+
+
+@pytest.mark.parametrize(
+    "ble, message",
+    [
+        (Addresses(), "one entry for each"),
+        (addresses(key="xyz"), "32"),
+        (Addresses(addresses().controllers, ["BB:01"] * 8), "twice"),
+    ],
+)
+def test_bad_bluetooth_settings_are_explained(ble, message):
+    with pytest.raises(ValueError, match=message):
+        Config(source="bluetooth", bluetooth=ble)

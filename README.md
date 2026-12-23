@@ -9,7 +9,9 @@ Wi-Fi open it directly. The internet is only needed for phone alerts and for
 viewing from outside camp, so the dashboard keeps working when the connection
 drops.
 
-**Status:** all readings are simulated. No hardware is connected yet.
+**Status:** the solar controllers and batteries can be read over Bluetooth, but this
+has not been tried on real equipment yet. Water, fridge and battery box readings
+exist only in the simulator.
 
 ## Run it
 
@@ -27,6 +29,26 @@ phone on the same network. The first start makes up three days of history.
 
 To change names, equipment counts or alert limits, copy `config.example.toml` to
 `config.toml` and edit it. Readings are kept in `data/`.
+
+## Connect the controllers and batteries
+
+Shunt reads Victron SmartSolar controllers and Power Queen batteries over
+Bluetooth, from a computer within range of both.
+
+1. In VictronConnect, open each controller and go to the gear icon, the menu, then
+   **Product info**. Turn on **Instant readout via Bluetooth** and copy the key
+   under **Show**.
+2. Close VictronConnect and the battery app on every phone. While one is
+   connected, the device can be invisible to Shunt.
+3. Run `python -m shunt find` to list the addresses.
+4. In `config.toml`, set `source = "bluetooth"` and fill in `[bluetooth]`. The
+   example file shows the format.
+5. Run `python -m shunt`. The log says when each device is first read, or why it
+   could not be.
+
+The controllers and batteries are only read. Shunt never changes their settings.
+On a Mac, addresses look different from those on a Raspberry Pi, so run `find` on
+the computer that will run Shunt.
 
 ## Units
 
@@ -69,12 +91,12 @@ pip install -e '.[dev]'
 pytest
 ```
 
-## Adding real sensors
+## Adding more sensors
 
 A source is an object with a `step(ts, seconds)` method that returns readings
-named as in `shunt/metrics.py`. Leave out any reading that failed, and the
-dashboard shows that device as not reporting. `shunt/simulator.py` is the only
-source so far.
+named as in `shunt/metrics.py`, and `kinds`, the kinds of device it covers. Leave
+out any reading that failed, and the dashboard shows that device as not
+reporting. The sources are `shunt/simulator.py` and `shunt/bluetooth.py`.
 
 The battery box fan will run from its own controller. Shunt will report whether
 the fan is on, but the fan must not depend on Shunt.

@@ -1,5 +1,6 @@
 """Settings, read from a TOML file. config.example.toml documents each one."""
 
+import re
 import tomllib
 from dataclasses import dataclass, field, fields, is_dataclass
 from pathlib import Path
@@ -13,7 +14,7 @@ class Equipment:
     tote_litres: float = 1000
     controllers: list[str] = field(default_factory=lambda: ["Solar 1", "Solar 2"])
     batteries: list[str] = field(
-        default_factory=lambda: ["Battery 1", "Battery 2", "Battery 3", "Battery 4"]
+        default_factory=lambda: [f"Battery {n}" for n in range(1, 9)]
     )
     batteries_in_series: int = 2
     battery_volts: float = 12.8
@@ -42,7 +43,14 @@ class Alerts:
 
 
 @dataclass
+class Bluetooth:
+    controllers: list[dict[str, str]] = field(default_factory=list)
+    batteries: list[str] = field(default_factory=list)
+
+
+@dataclass
 class Config:
+    source: str = "simulator"
     camp: str = "Camp"
     timezone: str = "America/Los_Angeles"
     data_dir: str = "data"
@@ -54,6 +62,7 @@ class Config:
     equipment: Equipment = field(default_factory=Equipment)
     fan: Fan = field(default_factory=Fan)
     alerts: Alerts = field(default_factory=Alerts)
+    bluetooth: Bluetooth = field(default_factory=Bluetooth)
 
     def __post_init__(self) -> None:
         if self.fan.off_c >= self.fan.on_c:
@@ -63,7 +72,25 @@ class Config:
         series = self.equipment.batteries_in_series
         if series < 1 or len(self.equipment.batteries) % series:
             raise ValueError("batteries must divide evenly into groups of batteries_in_series")
+        if self.source not in ("simulator", "bluetooth"):
+            raise ValueError('source must be "simulator" or "bluetooth"')
+        if self.source == "bluetooth":
+            self._check_bluetooth()
         self.tz = ZoneInfo(self.timezone)
+
+    def _check_bluetooth(self) -> None:
+        ble, eq = self.bluetooth, self.equipment
+        for kind in ("controllers", "batteries"):
+            if len(getattr(ble, kind)) != len(getattr(eq, kind)):
+                raise ValueError(f"bluetooth.{kind} needs one entry for each of equipment.{kind}")
+        for name, entry in zip(eq.controllers, ble.controllers):
+            if set(entry) != {"address", "key"}:
+                raise ValueError(f"bluetooth.controllers: {name} needs an address and a key")
+            if not re.fullmatch("[0-9a-fA-F]{32}", entry["key"]):
+                raise ValueError(f"bluetooth.controllers: the key for {name} must be 32 letters a-f and digits")
+        addresses = [c["address"].lower() for c in ble.controllers] + [a.lower() for a in ble.batteries]
+        if len(set(addresses)) != len(addresses):
+            raise ValueError("bluetooth: the same address is listed twice")
 
     @property
     def stale_seconds(self) -> float:

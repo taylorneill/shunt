@@ -107,7 +107,7 @@ def test_a_silent_tote_makes_the_total_unknown(monitor):
 
 def bank(monitor, **changes):
     values = {}
-    for i in range(1, 5):
+    for i in range(1, 9):
         pack = {"soc_pct": 80, "capacity_ah": 100, "volts": 13, "amps": -5}
         values |= {f"battery.{i}.{name}": value for name, value in pack.items()}
     values |= {k.replace("__", "."): v for k, v in changes.items()}
@@ -115,19 +115,19 @@ def bank(monitor, **changes):
     return monitor.summary.now(NOW)["battery"]
 
 
-def test_four_batteries_make_a_24_volt_bank(monitor):
+def test_eight_batteries_make_a_24_volt_bank(monitor):
     state = bank(monitor)
     assert state["volts"] == 26
-    assert state["full_wh"] == pytest.approx(5120)
+    assert state["full_wh"] == pytest.approx(10240)
     assert state["soc_pct"] == pytest.approx(80)
-    assert state["watts"] == -260
+    assert state["watts"] == -520
 
 
 def test_a_weak_battery_limits_only_its_own_pair(monitor):
     state = bank(monitor, battery__2__soc_pct=20)
-    assert state["soc_pct"] == pytest.approx(50)
+    assert state["soc_pct"] == pytest.approx(65)
     history = monitor.summary.history(NOW + 60, 24)["battery"][0]["values"]
-    assert [v for v in history if v is not None] == [pytest.approx(50)]
+    assert [v for v in history if v is not None] == [pytest.approx(65)]
 
 
 def test_a_silent_battery_makes_the_bank_unknown(monitor):

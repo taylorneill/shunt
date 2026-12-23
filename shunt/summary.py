@@ -37,8 +37,9 @@ def litres_per_day(levels: list[float | None], direction: int) -> float | None:
 
 
 class Summary:
-    def __init__(self, config: Config, store: Store, simulated: bool):
-        self.config, self.store, self.simulated = config, store, simulated
+    def __init__(self, config: Config, store: Store, source):
+        self.config, self.store = config, store
+        self.simulated, self.kinds = source.simulated, source.kinds
 
     def _names(self, kind: str, reading: str, items: list[str]) -> list[str]:
         return [f"{kind}.{i}.{reading}" for i in range(1, len(items) + 1)]
@@ -96,7 +97,7 @@ class Summary:
     def now(self, now: float) -> dict:
         eq = self.config.equipment
         latest = self.store.latest()
-        names = expected(self.config)
+        names = expected(self.config, self.kinds)
         cutoff = now - self.config.stale_seconds
         values = {
             name: latest[name][1] if name in latest and latest[name][0] >= cutoff else None
@@ -124,17 +125,18 @@ class Summary:
             "camp": self.config.camp,
             "timezone": self.config.timezone,
             "simulated": self.simulated,
-            "fresh": self._water("fresh", eq.fresh_totes, values, now) if eq.fresh_totes else None,
-            "grey": self._water("grey", eq.grey_totes, values, now) if eq.grey_totes else None,
+            "fresh": self._water("fresh", eq.fresh_totes, values, now) if "fresh" in self.kinds and eq.fresh_totes else None,
+            "grey": self._water("grey", eq.grey_totes, values, now) if "grey" in self.kinds and eq.grey_totes else None,
             "solar": {
                 "watts": total([c["watts"] for c in controllers]),
                 "today_wh": total([c["today_wh"] for c in controllers]),
                 "controllers": controllers,
             },
             "battery": self._bank(packs) | {"packs": packs},
-            "box": {"temp_c": values[BOX_TEMP], "fan_on": values[FAN_ON], "fan_at": self.config.fan.on_c},
-            "fridges": devices("fridge", eq.fridges, ["temp_c"]),
+            "box": {"temp_c": values[BOX_TEMP], "fan_on": values[FAN_ON]} if "box" in self.kinds else None,
+            "fridges": devices("fridge", eq.fridges, ["temp_c"]) if "fridge" in self.kinds else [],
             "limits": {
+                "fan_on_c": self.config.fan.on_c,
                 "fridge_high_c": self.config.alerts.fridge_high_c,
                 "box_high_c": self.config.alerts.box_high_c,
             },
@@ -157,14 +159,20 @@ class Summary:
             [None if None in at else min(at) for at in zip(*(socs[name] for name in group))]
             for group in self._groups(soc_names)
         ]
-        temps = [BOX_TEMP] + self._names("fridge", "temp_c", eq.fridges)
-        temp_series = self.store.averages(temps, start, step, count)
+        temps = {}
+        if "box" in self.kinds:
+            temps[BOX_TEMP] = "Battery box"
+        if "fridge" in self.kinds:
+            temps |= zip(self._names("fridge", "temp_c", eq.fridges), eq.fridges)
+        temp_series = self.store.averages(list(temps), start, step, count)
+        water = [("fresh", "Fresh water", eq.fresh_totes), ("grey", "Grey water", eq.grey_totes)]
         return {
             "start": start,
             "step": step,
             "water": [
-                {"name": "Fresh water", "values": summed("fresh", "litres", eq.fresh_totes)},
-                {"name": "Grey water", "values": summed("grey", "litres", eq.grey_totes)},
+                {"name": name, "values": summed(kind, "litres", labels)}
+                for kind, name, labels in water
+                if kind in self.kinds and labels
             ],
             "solar": [{"name": "Solar power", "values": summed("solar", "watts", eq.controllers)}],
             "battery": [
@@ -173,8 +181,5 @@ class Summary:
                     "values": [None if v is None else v / len(weakest) for v in add_series(weakest)],
                 }
             ],
-            "temps": [
-                {"name": label, "values": temp_series[name]}
-                for name, label in zip(temps, ["Battery box", *eq.fridges])
-            ],
+            "temps": [{"name": label, "values": temp_series[name]} for name, label in temps.items()],
         }

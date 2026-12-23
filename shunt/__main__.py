@@ -12,10 +12,18 @@ from .server import password_file, serve
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="shunt", description="Camp consumables dashboard")
-    parser.add_argument("command", nargs="?", choices=["run", "set-password"], default="run")
+    parser.add_argument("command", nargs="?", choices=["run", "find", "set-password"], default="run")
     parser.add_argument("--config", help="settings file (default: config.toml if it exists)")
     args = parser.parse_args()
     path = args.config or ("config.toml" if Path("config.toml").exists() else None)
+    if args.command == "find":
+        from .bluetooth import find
+
+        try:
+            asyncio.run(find())
+        except Exception as error:
+            sys.exit(f"shunt: Bluetooth is not working: {error}")
+        return
     try:
         config = config_module.load(path)
         if args.command == "set-password":

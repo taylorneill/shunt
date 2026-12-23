@@ -10,8 +10,11 @@ BOX_TEMP = "box.1.temp_c"
 FAN_ON = "box.1.fan_on"
 
 
-def expected(config: Config) -> dict[str, str]:
-    """Every reading this camp should have, mapped to the device's name."""
+KINDS = frozenset({"fresh", "grey", "solar", "battery", "fridge", "box"})
+
+
+def expected(config: Config, kinds: frozenset[str] = KINDS) -> dict[str, str]:
+    """Every reading the given kinds of device should send, mapped to the device's name."""
     eq = config.equipment
     names = {}
     for kind, items, readings in (
@@ -26,7 +29,7 @@ def expected(config: Config) -> dict[str, str]:
         ("fridge", eq.fridges, ["temp_c"]),
         ("box", ["Battery box"], ["temp_c", "fan_on"]),
     ):
-        for number, label in enumerate(items, 1):
+        for number, label in enumerate(items if kind in kinds else [], 1):
             for reading in readings:
                 names[f"{kind}.{number}.{reading}"] = label
     return names

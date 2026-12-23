@@ -36,12 +36,20 @@ class Monitor:
     def __init__(self, config: Config):
         self.config = config
         Path(config.data_dir).mkdir(parents=True, exist_ok=True)
-        # Real readings will get their own file, so the two can never mix.
-        self.store = Store(Path(config.data_dir) / "simulated.db")
+        simulated = config.source == "simulator"
+        # Separate files, so made-up and real readings can never mix.
+        name = "simulated.db" if simulated else "readings.db"
+        self.store = Store(Path(config.data_dir) / name)
         latest = self.store.latest()
-        self.source = Simulator(config, {name: value for name, (_, value) in latest.items()})
+        if simulated:
+            self.source = Simulator(config, {name: value for name, (_, value) in latest.items()})
+        else:
+            from .bluetooth import Bluetooth  # only load the Bluetooth stack if it is used
+
+            self.source = Bluetooth(config)
+        self.started = time.time()
         self.last = max((ts for ts, _ in latest.values()), default=0)
-        self.summary = Summary(config, self.store, self.source.simulated)
+        self.summary = Summary(config, self.store, self.source)
         self.alerts = AlertEngine(config, self.store, self.source.simulated)
 
     def backfill(self, now: float) -> None:
@@ -58,7 +66,9 @@ class Monitor:
         elapsed = min(max(0.0, now - self.last), BACKFILL_STEP)
         self.store.add([(now, self.source.step(now, elapsed))])
         self.last = now
-        self.alerts.update(self.summary.now(now), now)
+        # After a start, give real devices time to report before calling them silent.
+        if self.source.simulated or now - self.started > self.config.stale_seconds:
+            self.alerts.update(self.summary.now(now), now)
 
     def state(self) -> dict:
         state = self.summary.now(time.time())
@@ -155,7 +165,8 @@ def password_file(config: Config) -> Path:
 
 async def serve(config: Config) -> None:
     monitor = Monitor(config)
-    await asyncio.to_thread(monitor.backfill, time.time())
+    if monitor.source.simulated:
+        await asyncio.to_thread(monitor.backfill, time.time())
     runners = []
 
     async def start(app: web.Application, host: str, port: int) -> None:
@@ -173,7 +184,10 @@ async def serve(config: Config) -> None:
             log.info("Outside view, with login: port %d", config.remote_port)
         else:
             log.info("Outside view is off. Run `python -m shunt set-password` to allow it.")
-        await asyncio.gather(monitor.sample_forever(), monitor.send_forever())
+        jobs = [monitor.sample_forever(), monitor.send_forever()]
+        if not monitor.source.simulated:
+            jobs.append(monitor.source.run())
+        await asyncio.gather(*jobs)
     finally:
         for runner in runners:
             await runner.cleanup()
