@@ -1,0 +1,70 @@
+# Copy to config.toml and edit. Every setting is optional; these are the defaults.
+
+camp = "Camp"
+# "simulator" makes up a camp. "bluetooth" reads the real controllers and batteries
+# listed under [bluetooth] at the end; water, fridge, battery box and
+# outside air stay hidden until their sensors exist.
+source = "simulator"
+timezone = "America/Los_Angeles"
+data_dir = "data"
+sample_seconds = 30
+
+# Camp Wi-Fi: anyone on the network can view, no login.
+local_host = "0.0.0.0"
+local_port = 8080
+
+# Outside camp: always asks for the password. Point your tunnel here, never at
+# local_port. It only starts once you have run `python -m shunt set-password`.
+remote_host = "127.0.0.1"
+remote_port = 8081
+
+[equipment]
+# One name per item. The batteries and controllers match the real camp; the tote
+# and fridge counts are guesses.
+fresh_totes = ["Fresh 1", "Fresh 2"]
+grey_totes = ["Grey 1", "Grey 2"]
+tote_litres = 1000
+controllers = ["Solar 1", "Solar 2"]
+# List batteries that are wired in series next to each other: here 1 with 2, 3 with
+# 4 and so on, giving four 25.6 V pairs in parallel. Volts and Ah are per battery.
+batteries = [
+    "Battery 1", "Battery 2",
+    "Battery 3", "Battery 4",
+    "Battery 5", "Battery 6",
+    "Battery 7", "Battery 8",
+]
+batteries_in_series = 2
+battery_volts = 12.8
+battery_ah = 100
+fridges = ["Fridge"]
+
+[fan]
+on_c = 25.0
+off_c = 23.0
+
+[alerts]
+fresh_low_pct = 20
+grey_high_pct = 80
+water_days = 1.0       # also alert when fresh runs out, or grey fills, within this
+battery_low_pct = 30
+fridge_high_c = 5.0
+fridge_minutes = 30    # ignores someone holding the door open
+box_high_c = 45.0
+box_minutes = 10
+
+# Phone alerts through https://ntfy.sh. Leave the topic empty to send nothing.
+# Anyone who knows the topic can read the alerts, so use a long random name.
+ntfy_url = "https://ntfy.sh"
+ntfy_topic = ""
+
+# Run `python -m shunt find` to get the addresses. Keep the same order as the names
+# in [equipment]. Each controller's key is in VictronConnect: open the controller,
+# then the gear icon, the menu, Product info, and Show next to Instant readout
+# details. Turn Instant readout on there if it is off.
+[bluetooth]
+controllers = [
+    # { address = "AA:BB:CC:DD:EE:01", key = "0123456789abcdef0123456789abcdef" },
+]
+batteries = [
+    # "AA:BB:CC:DD:EE:11",
+]

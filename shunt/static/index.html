@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shunt</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header>
+  <h1 id="camp">Camp</h1>
+  <span id="simulated" class="badge" hidden>Simulated data</span>
+  <p id="updated" role="status">Loading…</p>
+</header>
+<main hidden>
+  <section id="alerts" aria-label="Alerts" aria-live="polite"></section>
+
+  <section id="water-section" aria-labelledby="water-title">
+    <h2 id="water-title">Water</h2>
+    <div class="pair" id="water"></div>
+  </section>
+
+  <section aria-labelledby="power-title">
+    <h2 id="power-title">Power and temperature</h2>
+    <dl class="tiles" id="tiles"></dl>
+  </section>
+
+  <section aria-labelledby="history-title">
+    <div class="row">
+      <h2 id="history-title">History</h2>
+      <div class="ranges" role="group" aria-label="Time range">
+        <button type="button" data-hours="24" aria-pressed="true">24 hours</button>
+        <button type="button" data-hours="72" aria-pressed="false">3 days</button>
+        <button type="button" data-hours="168" aria-pressed="false">7 days</button>
+      </div>
+    </div>
+    <div class="pair" id="charts"></div>
+  </section>
+
+  <section aria-labelledby="equipment-title">
+    <h2 id="equipment-title">Equipment</h2>
+    <div class="stack" id="equipment"></div>
+  </section>
+</main>
+</body>
+</html>

@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shunt"
+version = "0.1.0"
+description = "Measure and manage consumable resources at a Burning Man theme camp."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = [
+    "aiohttp>=3.10,<4",
+    # Both are young and change their interfaces between minor versions.
+    "aiobmsble>=0.33.0,<0.34",
+    "victron-ble>=0.9.4,<0.10",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+shunt = "shunt.__main__:main"
+
+[tool.setuptools]
+packages = ["shunt", "shunt.static"]
+
+[tool.setuptools.package-data]
+"shunt.static" = ["*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
