@@ -83,6 +83,8 @@ section { margin-bottom: 28px; }
 .tiles { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 .tiles .value { font-size: 1.75rem; font-weight: 650; line-height: 1.25; }
 
+.tiles .value small { font-size: 1.125rem; font-weight: 500; white-space: nowrap; }
+
 .row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
 .row h2 { margin: 0; }
 button, input { font: inherit; border-radius: 8px; border: 1px solid var(--muted); min-height: 44px; padding: 8px 14px; background: var(--surface); color: var(--text); }

@@ -6,7 +6,7 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-from shunt.alerts import AlertEngine
+from shunt.alerts import AlertEngine, checks
 from shunt.auth import Auth, set_password
 from shunt.config import Config, load
 from shunt.metrics import expected
@@ -149,6 +149,16 @@ def test_alert_waits_then_raises_once_then_clears(config):
     assert not at(33, 3)
     assert not at(34, 8)
     monitor.store.close()
+
+
+def test_alert_text_has_metric_and_imperial(monitor, config):
+    values = reading(
+        config, fresh__1__litres=0, fresh__2__litres=378.5411784, fridge__1__temp_c=10
+    )
+    monitor.store.add([(NOW, values)])
+    bodies = {c.key: c.body for c in checks(config, monitor.summary.now(NOW))}
+    assert bodies["fresh_low"] == "379 of 2,000 L (100 of 528 gal)."
+    assert bodies["fridge_warm.1"] == "10.0°C (50.0°F)."
 
 
 def test_silent_device_raises_an_alert_and_recovers(config):

@@ -28,6 +28,11 @@ phone on the same network. The first start makes up three days of history.
 To change names, equipment counts or alert limits, copy `config.example.toml` to
 `config.toml` and edit it. Readings are kept in `data/`.
 
+## Units
+
+The page and alerts show litres with US gallons, and Celsius with Fahrenheit.
+Chart axes, stored readings and `config.toml` are metric.
+
 ## Forecasts
 
 "Days left" and "days until full" use the average flow over the last 24 hours,

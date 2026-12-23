@@ -16,6 +16,7 @@ from .store import Store
 
 log = logging.getLogger(__name__)
 LATE_SECONDS = 600
+LITRES_PER_US_GALLON = 3.785411784
 
 
 @dataclass
@@ -82,7 +83,7 @@ def checks(config: Config, state: dict) -> Iterator[Check]:
         yield Check(
             f"fridge_warm.{i}",
             f"{fridge['name']} is too warm",
-            f"{_number(fridge['temp_c'], 1)}°C.",
+            f"{_temperature(fridge['temp_c'])}.",
             _high(fridge["temp_c"], a.fridge_high_c, 0.5),
             a.fridge_minutes,
         )
@@ -91,7 +92,7 @@ def checks(config: Config, state: dict) -> Iterator[Check]:
     yield Check(
         "box_hot",
         "Battery box is too hot",
-        f"{_number(box['temp_c'], 1)}°C. Fan is {fan}.",
+        f"{_temperature(box['temp_c'])}. Fan is {fan}.",
         _high(box["temp_c"], a.box_high_c, 2),
         a.box_minutes,
     )
@@ -101,8 +102,20 @@ def _number(value: float | None, digits: int = 0) -> str:
     return "?" if value is None else f"{value:,.{digits}f}"
 
 
+def _temperature(celsius: float | None) -> str:
+    fahrenheit = None if celsius is None else celsius * 1.8 + 32
+    return f"{_number(celsius, 1)}°C ({_number(fahrenheit, 1)}°F)"
+
+
+def _gallons(litres: float | None) -> str:
+    return _number(None if litres is None else litres / LITRES_PER_US_GALLON)
+
+
 def _describe(tank: dict, ending: str) -> str:
-    text = f"{_number(tank['litres'])} of {_number(tank['capacity'])} L."
+    text = (
+        f"{_number(tank['litres'])} of {_number(tank['capacity'])} L"
+        f" ({_gallons(tank['litres'])} of {_gallons(tank['capacity'])} gal)."
+    )
     if tank["days"] is not None:
         text += f" About {tank['days']:.1f} days {ending}."
     return text

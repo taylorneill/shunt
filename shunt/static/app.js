@@ -12,9 +12,13 @@ let past = null;
 const number = (value, digits = 0) =>
   value === null ? "–" : value.toLocaleString("en", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const litres = (v) => `${number(v)} L`;
+const gallons = (v) => `${number(v === null ? null : v / 3.785411784)} gal`; // US gallons
+const fahrenheit = (v, digits = 1) => `${number(v === null ? null : v * 1.8 + 32, digits)}°F`;
 const watts = (v) => `${number(v)} W`;
 const percent = (v) => `${number(v)}%`;
 const celsius = (v) => `${number(v, 1)}°C`;
+const bothVolumes = (v) => `${litres(v)} (${gallons(v)})`;
+const bothTemps = (v) => `${celsius(v)} (${fahrenheit(v)})`;
 const orMissing = (value, format) => (value === null ? "No reading" : format(value));
 
 async function get(path) {
@@ -37,14 +41,17 @@ function waterCard(title, tank, color, ending, verb) {
     figure.textContent = "–";
     detail = "A tote is not reporting, so the total is unknown.";
   } else if (tank.days === null) {
-    figure.append(number(tank.litres), el("small", { textContent: " L" }));
+    figure.append(number(tank.litres), el("small", { textContent: ` L (${gallons(tank.litres)})` }));
     detail = tank.per_day === null
       ? "The forecast appears after about 7 hours of readings."
-      : `Of ${litres(tank.capacity)}. No measurable change in the last day.`;
+      : `Of ${bothVolumes(tank.capacity)}. No measurable change in the last day.`;
   } else {
     const days = tank.days > 30 ? "30+" : number(tank.days, 1);
     figure.append(days, el("small", { textContent: ` days ${ending}` }));
-    detail = `${number(tank.litres)} of ${litres(tank.capacity)}, ${verb} ${litres(tank.per_day)} a day`;
+    detail = [
+      `${number(tank.litres)} of ${litres(tank.capacity)}, ${verb} ${litres(tank.per_day)} a day`,
+      `${number(tank.litres / 3.785411784)} of ${gallons(tank.capacity)}, ${verb} ${gallons(tank.per_day)} a day`,
+    ];
   }
   const totes = el("div", { className: "totes" });
   for (const tote of tank.totes) {
@@ -54,17 +61,19 @@ function waterCard(title, tank, color, ending, verb) {
     totes.append(el("div", { className: "tote" },
       el("div", { className: "vessel" }, level),
       el("div", { textContent: tote.name }),
-      el("div", { className: "muted", textContent: orMissing(tote.litres, litres) })));
+      el("div", { className: "muted", textContent: orMissing(tote.litres, litres) }),
+      el("div", { className: "muted", textContent: tote.litres === null ? "" : gallons(tote.litres) })));
   }
   return el("div", { className: "card tank" },
-    el("div", {}, el("h3", { textContent: title }), figure, el("p", { className: "muted", textContent: detail })),
+    el("div", {}, el("h3", { textContent: title }), figure,
+      ...[detail].flat().map((line) => el("p", { className: "muted", textContent: line }))),
     totes);
 }
 
-function tile(label, value, note) {
+function tile(label, value, note, other = "") {
   return el("div", { className: "card" },
     el("dt", { textContent: label }),
-    el("dd", { className: "value", textContent: value }),
+    el("dd", { className: "value" }, value, el("small", { textContent: other })),
     el("dd", { className: "note", textContent: note }));
 }
 
@@ -92,17 +101,18 @@ function showState() {
   const flow = battery.watts === null ? "Charge or drain unknown"
     : Math.abs(battery.watts) < 5 ? "Holding steady"
     : `${battery.watts > 0 ? "Charging" : "Draining"} at ${watts(Math.abs(battery.watts))}`;
-  const fan = box.fan_on === null ? "Fan not reporting" : `Fan ${box.fan_on ? "on" : "off"}, starts at ${number(box.fan_at)}°C`;
+  const fan = box.fan_on === null ? "Fan not reporting" : `Fan ${box.fan_on ? "on" : "off"}, starts at ${number(box.fan_at)}°C (${fahrenheit(box.fan_at, 0)})`;
+  const alsoF = (v) => (v === null ? "" : ` ${fahrenheit(v)}`);
   $("tiles").replaceChildren(
     tile("Battery charge", orMissing(battery.soc_pct, percent), flow),
     tile("Solar now", orMissing(solar.watts, watts),
       solar.today_wh === null ? "Today's total unknown" : `${number(solar.today_wh / 1000, 1)} kWh today`),
-    ...state.fridges.map((f) => tile(f.name, orMissing(f.temp_c, celsius), `Alert above ${number(state.limits.fridge_high_c)}°C`)),
-    tile("Battery box", orMissing(box.temp_c, celsius), fan));
+    ...state.fridges.map((f) => tile(f.name, orMissing(f.temp_c, celsius), `Alert above ${number(state.limits.fridge_high_c)}°C (${fahrenheit(state.limits.fridge_high_c, 0)})`, alsoF(f.temp_c))),
+    tile("Battery box", orMissing(box.temp_c, celsius), fan, alsoF(box.temp_c)));
 
   const packs = table(["Battery", "Charge", "Health", "Capacity", "Temp", "Voltage", "Current"],
     battery.packs.map((p) => [p.name, percent(p.soc_pct), percent(p.health_pct), `${number(p.capacity_ah)} Ah`,
-      celsius(p.temp_c), `${number(p.volts, 2)} V`, `${number(p.amps, 1)} A`]));
+      bothTemps(p.temp_c), `${number(p.volts, 2)} V`, `${number(p.amps, 1)} A`]));
   const controllers = table(["Controller", "Now", "Today"],
     solar.controllers.map((c) => [c.name, watts(c.watts), `${number(c.today_wh === null ? null : c.today_wh / 1000, 2)} kWh`]));
   $("equipment").replaceChildren(el("div", { className: "card" }, packs), el("div", { className: "card" }, controllers));
@@ -114,11 +124,11 @@ function showHistory() {
   const paint = (list, colors) => list.map((s, i) => ({ ...s, color: colors[i % colors.length] }));
   const base = { start: past.start, step: past.step, timeZone: state.timezone };
   const [water, solar, battery, temps] = cards.children;
-  chart(water, { ...base, title: "Water stored (L)", format: litres, series: paint(past.water, ["--fresh", "--grey"]) });
+  chart(water, { ...base, title: "Water stored (L)", format: bothVolumes, series: paint(past.water, ["--fresh", "--grey"]) });
   chart(battery, { ...base, title: "Battery charge (%)", format: percent, max: 100, series: paint(past.battery, ["--battery"]) });
   chart(solar, { ...base, title: "Solar power (W)", format: watts, series: paint(past.solar, ["--solar"]) });
   chart(temps, {
-    ...base, title: "Temperature (°C)", format: celsius, series: paint(past.temps, TEMP_COLORS),
+    ...base, title: "Temperature (°C)", format: bothTemps, series: paint(past.temps, TEMP_COLORS),
     limit: { value: state.box.fan_at, name: "Fan starts at" },
   });
 }
