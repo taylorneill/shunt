@@ -15,12 +15,17 @@ remote_host = "127.0.0.1"
 remote_port = 8081
 
 [equipment]
-# One name per item. The placeholders below are guesses, not a real inventory.
+# One name per item. Only the batteries match the real camp; the rest are guesses.
 fresh_totes = ["Fresh 1", "Fresh 2"]
 grey_totes = ["Grey 1", "Grey 2"]
 tote_litres = 1000
 controllers = ["Solar 1", "Solar 2"]
-batteries = ["Battery 1", "Battery 2"]
+# List batteries that are wired in series next to each other: here 1 with 2, and
+# 3 with 4, giving two 25.6 V pairs in parallel. Volts and Ah are per battery.
+batteries = ["Battery 1", "Battery 2", "Battery 3", "Battery 4"]
+batteries_in_series = 2
+battery_volts = 12.8
+battery_ah = 100
 fridges = ["Fridge"]
 
 [fan]

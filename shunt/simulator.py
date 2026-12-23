@@ -10,8 +10,6 @@ from .metrics import BOX_TEMP, FAN_ON
 FRESH_LITRES_PER_DAY = 150
 GREY_SHARE = 0.6  # the rest is drunk, spilled or evaporates
 PANEL_WATTS = 560
-BATTERY_AH = 200
-BATTERY_VOLTS = 12.8
 
 
 def outside_c(hour: float) -> float:
@@ -100,9 +98,12 @@ class Simulator:
         net = sum(watts) - load
         for i, w in enumerate(watts):
             self.today_wh[i] += w * hours
-        amps = net / BATTERY_VOLTS / max(1, len(self.soc))
+        eq = self.config.equipment
+        # Series batteries share one current; parallel groups split it.
+        groups = max(1, len(self.soc) // eq.batteries_in_series)
+        amps = net / (eq.battery_volts * eq.batteries_in_series) / groups
         self.soc = [
-            min(100.0, max(5.0, soc + amps * hours / BATTERY_AH * 100)) for soc in self.soc
+            min(100.0, max(5.0, soc + amps * hours / eq.battery_ah * 100)) for soc in self.soc
         ]
         return watts, amps
 
@@ -130,7 +131,7 @@ class Simulator:
         for i, soc in enumerate(self.soc, 1):
             out[f"battery.{i}.soc_pct"] = soc
             out[f"battery.{i}.health_pct"] = 100.0 - i
-            out[f"battery.{i}.capacity_ah"] = BATTERY_AH * (100 - i) / 100
+            out[f"battery.{i}.capacity_ah"] = self.config.equipment.battery_ah * (100 - i) / 100
             out[f"battery.{i}.temp_c"] = self.box + 1.5 + noise(0, 0.1)
             out[f"battery.{i}.volts"] = 12.6 + soc / 100 * 0.8 + amps * 0.004
             out[f"battery.{i}.amps"] = amps

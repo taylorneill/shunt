@@ -8,7 +8,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from shunt.alerts import AlertEngine, checks
 from shunt.auth import Auth, set_password
-from shunt.config import Config, load
+from shunt.config import Config, Equipment, load
 from shunt.metrics import expected
 from shunt.server import Monitor, make_app
 from shunt.simulator import Simulator
@@ -100,6 +100,44 @@ def test_a_silent_tote_makes_the_total_unknown(monitor):
     assert state["fresh"]["litres"] is None
     assert state["fresh"]["days"] is None
     assert "fresh.1" in state["missing"] and "fresh.2" not in state["missing"]
+
+
+# Battery bank
+
+
+def bank(monitor, **changes):
+    values = {}
+    for i in range(1, 5):
+        pack = {"soc_pct": 80, "capacity_ah": 100, "volts": 13, "amps": -5}
+        values |= {f"battery.{i}.{name}": value for name, value in pack.items()}
+    values |= {k.replace("__", "."): v for k, v in changes.items()}
+    monitor.store.add([(NOW, {k: v for k, v in values.items() if v is not None})])
+    return monitor.summary.now(NOW)["battery"]
+
+
+def test_four_batteries_make_a_24_volt_bank(monitor):
+    state = bank(monitor)
+    assert state["volts"] == 26
+    assert state["full_wh"] == pytest.approx(5120)
+    assert state["soc_pct"] == pytest.approx(80)
+    assert state["watts"] == -260
+
+
+def test_a_weak_battery_limits_only_its_own_pair(monitor):
+    state = bank(monitor, battery__2__soc_pct=20)
+    assert state["soc_pct"] == pytest.approx(50)
+    history = monitor.summary.history(NOW + 60, 24)["battery"][0]["values"]
+    assert [v for v in history if v is not None] == [pytest.approx(50)]
+
+
+def test_a_silent_battery_makes_the_bank_unknown(monitor):
+    state = bank(monitor, battery__3__soc_pct=None)
+    assert state["soc_pct"] is None and state["left_wh"] is None
+
+
+def test_series_groups_must_be_complete():
+    with pytest.raises(ValueError, match="batteries_in_series"):
+        Config(equipment=Equipment(batteries=["A", "B", "C"]))
 
 
 # History

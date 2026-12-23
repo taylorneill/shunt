@@ -12,7 +12,12 @@ class Equipment:
     grey_totes: list[str] = field(default_factory=lambda: ["Grey 1", "Grey 2"])
     tote_litres: float = 1000
     controllers: list[str] = field(default_factory=lambda: ["Solar 1", "Solar 2"])
-    batteries: list[str] = field(default_factory=lambda: ["Battery 1", "Battery 2"])
+    batteries: list[str] = field(
+        default_factory=lambda: ["Battery 1", "Battery 2", "Battery 3", "Battery 4"]
+    )
+    batteries_in_series: int = 2
+    battery_volts: float = 12.8
+    battery_ah: float = 100
     fridges: list[str] = field(default_factory=lambda: ["Fridge"])
 
 
@@ -55,6 +60,9 @@ class Config:
             raise ValueError("fan.off_c must be below fan.on_c")
         if self.sample_seconds <= 0:
             raise ValueError("sample_seconds must be above zero")
+        series = self.equipment.batteries_in_series
+        if series < 1 or len(self.equipment.batteries) % series:
+            raise ValueError("batteries must divide evenly into groups of batteries_in_series")
         self.tz = ZoneInfo(self.timezone)
 
     @property

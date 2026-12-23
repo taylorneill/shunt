@@ -39,6 +39,12 @@ Chart axes, stored readings and `config.toml` are metric.
 leaving out refills and pump-outs. They appear after about 7 hours of readings.
 If a tote stops reporting, its total and forecast are hidden, not guessed.
 
+## Battery bank
+
+Batteries wired in series run out together, so each series group counts as only
+as full as its weakest battery. The bank's charge combines the parallel groups.
+List series partners next to each other in `config.toml`.
+
 ## Phone alerts
 
 Alerts go through [ntfy](https://ntfy.sh). Install its app, subscribe to a long,

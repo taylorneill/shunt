@@ -66,6 +66,33 @@ class Summary:
             ],
         }
 
+    def _groups(self, batteries: list) -> list[list]:
+        """Split into the groups that are wired in series."""
+        n = self.config.equipment.batteries_in_series
+        return [batteries[i : i + n] for i in range(0, len(batteries), n)]
+
+    def _bank(self, packs: list[dict]) -> dict:
+        """The batteries as one bank. Unknown if any battery is not reporting."""
+        nominal = self.config.equipment.battery_volts
+        full, left, volts = [], [], []
+        for group in self._groups(packs):
+            socs, sizes = [p["soc_pct"] for p in group], [p["capacity_ah"] for p in group]
+            # In series, the group is empty as soon as its weakest battery is.
+            size = None if None in sizes else min(sizes) * nominal * len(group)
+            full.append(size)
+            left.append(None if size is None or None in socs else size * min(socs) / 100)
+            volts.append(total([p["volts"] for p in group]))
+        full_wh, left_wh, sum_volts = total(full), total(left), total(volts)
+        return {
+            "soc_pct": None if left_wh is None or not full_wh else 100 * left_wh / full_wh,
+            "left_wh": left_wh,
+            "full_wh": full_wh,
+            "volts": None if sum_volts is None else sum_volts / len(volts),
+            "watts": total(
+                [None if None in (p["volts"], p["amps"]) else p["volts"] * p["amps"] for p in packs]
+            ),
+        }
+
     def now(self, now: float) -> dict:
         eq = self.config.equipment
         latest = self.store.latest()
@@ -92,14 +119,6 @@ class Summary:
             eq.batteries,
             ["soc_pct", "health_pct", "capacity_ah", "temp_c", "volts", "amps"],
         )
-        stored = total(
-            [
-                None if None in (p["soc_pct"], p["capacity_ah"]) else p["soc_pct"] * p["capacity_ah"]
-                for p in packs
-            ]
-        )
-        size = total([p["capacity_ah"] for p in packs])
-        flows = [None if None in (p["volts"], p["amps"]) else p["volts"] * p["amps"] for p in packs]
         return {
             "now": now,
             "camp": self.config.camp,
@@ -112,11 +131,7 @@ class Summary:
                 "today_wh": total([c["today_wh"] for c in controllers]),
                 "controllers": controllers,
             },
-            "battery": {
-                "soc_pct": stored / size if stored is not None and size else None,
-                "watts": total(flows),
-                "packs": packs,
-            },
+            "battery": self._bank(packs) | {"packs": packs},
             "box": {"temp_c": values[BOX_TEMP], "fan_on": values[FAN_ON], "fan_at": self.config.fan.on_c},
             "fridges": devices("fridge", eq.fridges, ["temp_c"]),
             "limits": {
@@ -136,7 +151,12 @@ class Summary:
             names = self._names(kind, reading, labels)
             return add_series(list(self.store.averages(names, start, step, count).values()))
 
-        socs = summed("battery", "soc_pct", eq.batteries)
+        soc_names = self._names("battery", "soc_pct", eq.batteries)
+        socs = self.store.averages(soc_names, start, step, count)
+        weakest = [
+            [None if None in at else min(at) for at in zip(*(socs[name] for name in group))]
+            for group in self._groups(soc_names)
+        ]
         temps = [BOX_TEMP] + self._names("fridge", "temp_c", eq.fridges)
         temp_series = self.store.averages(temps, start, step, count)
         return {
@@ -150,7 +170,7 @@ class Summary:
             "battery": [
                 {
                     "name": "Battery charge",
-                    "values": [None if v is None else v / len(eq.batteries) for v in socs],
+                    "values": [None if v is None else v / len(weakest) for v in add_series(weakest)],
                 }
             ],
             "temps": [

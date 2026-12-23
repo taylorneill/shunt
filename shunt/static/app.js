@@ -103,8 +103,11 @@ function showState() {
     : `${battery.watts > 0 ? "Charging" : "Draining"} at ${watts(Math.abs(battery.watts))}`;
   const fan = box.fan_on === null ? "Fan not reporting" : `Fan ${box.fan_on ? "on" : "off"}, starts at ${number(box.fan_at)}°C (${fahrenheit(box.fan_at, 0)})`;
   const alsoF = (v) => (v === null ? "" : ` ${fahrenheit(v)}`);
+  const stored = battery.left_wh === null ? ""
+    : `${number(battery.left_wh / 1000, 1)} of ${number(battery.full_wh / 1000, 1)} kWh. `;
+  const bankVolts = battery.volts === null ? "" : `, ${number(battery.volts, 1)} V`;
   $("tiles").replaceChildren(
-    tile("Battery charge", orMissing(battery.soc_pct, percent), flow),
+    tile("Battery charge", orMissing(battery.soc_pct, percent), stored + flow + bankVolts),
     tile("Solar now", orMissing(solar.watts, watts),
       solar.today_wh === null ? "Today's total unknown" : `${number(solar.today_wh / 1000, 1)} kWh today`),
     ...state.fridges.map((f) => tile(f.name, orMissing(f.temp_c, celsius), `Alert above ${number(state.limits.fridge_high_c)}°C (${fahrenheit(state.limits.fridge_high_c, 0)})`, alsoF(f.temp_c))),
