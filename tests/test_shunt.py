@@ -135,6 +135,52 @@ def test_a_silent_battery_makes_the_bank_unknown(monitor):
     assert state["soc_pct"] is None and state["left_wh"] is None
 
 
+def power_history(monitor, amps, solar, minutes=30):
+    """Steady readings from 8 full batteries: 10,240 Wh stored, 104 W per amp."""
+    batches = []
+    for minute in range(minutes, -1, -1):
+        values = {"solar.1.watts": solar / 2, "solar.2.watts": solar / 2}
+        for i in range(1, 9):
+            pack = {"soc_pct": 100, "capacity_ah": 100, "volts": 13, "amps": amps}
+            values |= {f"battery.{i}.{name}": value for name, value in pack.items()}
+        batches.append((NOW - minute * 60, values))
+    monitor.store.add(batches)
+
+
+def run_time(monitor):
+    state = monitor.summary.now(NOW)["battery"]
+    return state["hours_left"], state["without_sun"]
+
+
+def test_run_time_while_draining_uses_the_drain(monitor):
+    power_history(monitor, amps=-5, solar=100)
+    assert monitor.summary.now(NOW)["battery"]["watts"] == -520
+    assert run_time(monitor) == (pytest.approx(10240 / 520), False)
+
+
+def test_run_time_while_charging_is_the_camp_load_without_sun(monitor):
+    power_history(monitor, amps=5, solar=720)  # 520 W charging, so the camp uses 200 W
+    assert run_time(monitor) == (pytest.approx(10240 / 200), True)
+
+
+def test_run_time_smooths_a_short_burst_of_use(monitor):
+    power_history(monitor, amps=-1, solar=0)
+    power_history(monitor, amps=-10, solar=0, minutes=0)
+    assert run_time(monitor)[0] > 10240 / 300
+
+
+def test_run_time_when_draining_has_only_just_begun(monitor):
+    power_history(monitor, amps=5, solar=720)
+    power_history(monitor, amps=-2, solar=0, minutes=0)
+    assert run_time(monitor) == (pytest.approx(10240 / 208), False)
+
+
+def test_no_run_time_without_readings_or_use(monitor):
+    assert run_time(monitor) == (None, False)
+    power_history(monitor, amps=0, solar=0)
+    assert run_time(monitor) == (None, False)
+
+
 def test_series_groups_must_be_complete():
     with pytest.raises(ValueError, match="batteries_in_series"):
         Config(equipment=Equipment(batteries=["A", "B", "C"]))

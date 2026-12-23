@@ -9,11 +9,19 @@ DAY = 86400
 MIN_FORECAST_HOURS = 6
 # An hourly change this large in the wrong direction is a refill or a pump-out.
 SERVICE_LITRES = 10
+# Run time uses recent average power, so a fridge switching on does not swing it.
+RUN_TIME_MINUTES = 30
+IDLE_WATTS = 5
 
 
 def total(values: list[float | None]) -> float | None:
     """The sum, or None if any part is missing: a partial total would mislead."""
     return None if not values or None in values else sum(values)
+
+
+def mean(values: list[float | None]) -> float | None:
+    known = [value for value in values if value is not None]
+    return sum(known) / len(known) if known else None
 
 
 def add_series(series: list[list[float | None]]) -> list[float | None]:
@@ -94,6 +102,46 @@ class Summary:
             ),
         }
 
+    def _run_time(self, bank: dict, now: float) -> dict:
+        """Hours until the batteries are empty.
+
+        While they drain, that is at the rate they are draining. Otherwise it is how
+        long they would carry the camp's present use with no sun.
+        """
+        eq = self.config.equipment
+        step, count = 300, RUN_TIME_MINUTES * 60 // 300
+        volts, amps, solar = (
+            list(self.store.averages(names, int(now) + 1 - step * count, step, count).values())
+            for names in (
+                self._names("battery", "volts", eq.batteries),
+                self._names("battery", "amps", eq.batteries),
+                self._names("solar", "watts", eq.controllers),
+            )
+        )
+        flows = add_series(
+            [
+                [None if None in pair else pair[0] * pair[1] for pair in zip(*series)]
+                for series in zip(volts, amps)
+            ]
+        )
+        loads = [
+            None if None in pair else pair[0] - pair[1] for pair in zip(add_series(solar), flows)
+        ]
+
+        unknown = {"hours_left": None, "without_sun": False}
+        if bank["watts"] is None or bank["left_wh"] is None:
+            return unknown
+        draining = bank["watts"] < -IDLE_WATTS
+        if draining:
+            use = -mean(flows)
+            if use <= IDLE_WATTS:  # it only just started draining
+                use = -bank["watts"]
+        else:
+            use = mean(loads)
+            if use is None or use <= IDLE_WATTS:
+                return unknown
+        return {"hours_left": bank["left_wh"] / use, "without_sun": not draining}
+
     def now(self, now: float) -> dict:
         eq = self.config.equipment
         latest = self.store.latest()
@@ -120,6 +168,7 @@ class Summary:
             eq.batteries,
             ["soc_pct", "health_pct", "capacity_ah", "temp_c", "volts", "amps"],
         )
+        bank = self._bank(packs)
         return {
             "now": now,
             "camp": self.config.camp,
@@ -132,7 +181,7 @@ class Summary:
                 "today_wh": total([c["today_wh"] for c in controllers]),
                 "controllers": controllers,
             },
-            "battery": self._bank(packs) | {"packs": packs},
+            "battery": bank | self._run_time(bank, now) | {"packs": packs},
             "box": {"temp_c": values[BOX_TEMP], "fan_on": values[FAN_ON]} if "box" in self.kinds else None,
             "fridges": devices("fridge", eq.fridges, ["temp_c"]) if "fridge" in self.kinds else [],
             "limits": {

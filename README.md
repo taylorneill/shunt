@@ -67,6 +67,12 @@ Batteries wired in series run out together, so each series group counts as only
 as full as its weakest battery. The bank's charge combines the parallel groups.
 List series partners next to each other in `config.toml`.
 
+The run time estimate divides the energy left by the average power over the last
+30 minutes. While the batteries drain, it uses the drain. While they charge or
+hold steady, it shows how long they would run the camp with no sun, taking the
+camp's use as solar power minus charging power. It counts down to 0%, so expect
+the batteries to shut off a little sooner.
+
 ## Phone alerts
 
 Alerts go through [ntfy](https://ntfy.sh). Install its app, subscribe to a long,

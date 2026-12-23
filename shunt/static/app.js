@@ -21,6 +21,8 @@ const bothVolumes = (v) => `${litres(v)} (${gallons(v)})`;
 const bothTemps = (v) => `${celsius(v)} (${fahrenheit(v)})`;
 // Negative while the battery drains.
 const power = (pack) => (pack.volts === null || pack.amps === null ? null : pack.volts * pack.amps);
+const duration = (h) =>
+  h < 1 ? "Under 1 h" : h < 48 ? `${number(h)} h` : `${number(h / 24, 1)} days`;
 const orMissing = (value, format) => (value === null ? "No reading" : format(value));
 
 async function get(path) {
@@ -103,14 +105,21 @@ function showState() {
   const { solar, battery, box } = state;
   const flow = battery.watts === null ? "Charge or drain unknown"
     : Math.abs(battery.watts) < 5 ? "Holding steady"
-    : `${battery.watts > 0 ? "Charging" : "Draining"} at ${watts(Math.abs(battery.watts))}`;
+    : battery.watts > 0 ? "Charging" : "Draining";
   const fanAt = state.limits.fan_on_c;
   const alsoF = (v) => (v === null ? "" : ` ${fahrenheit(v)}`);
-  const stored = battery.left_wh === null ? ""
-    : `${number(battery.left_wh / 1000, 1)} of ${number(battery.full_wh / 1000, 1)} kWh. `;
-  const bankVolts = battery.volts === null ? "" : `, ${number(battery.volts, 1)} V`;
+  const charge = [
+    battery.left_wh === null ? "" : `${number(battery.left_wh / 1000, 1)} of ${number(battery.full_wh / 1000, 1)} kWh`,
+    battery.volts === null ? "" : `${number(battery.volts, 1)} V`,
+  ].filter(Boolean).join(", ");
+  const powerTile = el("div", { className: "card wide" },
+    ...tile("Battery power, total", orMissing(battery.watts, watts), flow).children,
+    ...tile("Run time left", battery.hours_left === null ? "Unknown" : duration(battery.hours_left),
+      battery.hours_left === null ? "Needs recent battery and solar readings"
+        : battery.without_sun ? "With no sun from now on" : "At the last 30 min's rate").children);
   $("tiles").replaceChildren(
-    tile("Battery charge", orMissing(battery.soc_pct, percent), stored + flow + bankVolts),
+    powerTile,
+    tile("Battery charge", orMissing(battery.soc_pct, percent), charge),
     tile("Solar now", orMissing(solar.watts, watts),
       solar.today_wh === null ? "Today's total unknown" : `${number(solar.today_wh / 1000, 1)} kWh today`),
     ...state.fridges.map((f) => tile(f.name, orMissing(f.temp_c, celsius), `Alert above ${number(state.limits.fridge_high_c)}°C (${fahrenheit(state.limits.fridge_high_c, 0)})`, alsoF(f.temp_c))),

@@ -80,7 +80,10 @@ section { margin-bottom: 28px; }
   repeating-linear-gradient(90deg, transparent 0 14px, var(--muted) 14px 16px),
   repeating-linear-gradient(0deg, transparent 0 22px, var(--muted) 22px 24px); }
 
-.tiles { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.tiles { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 640px) { .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+/* Two label, value and note columns side by side */
+.tiles .wide { grid-column: span 2; display: grid; grid-auto-flow: column; grid-template: repeat(3, auto) / repeat(2, minmax(0, 1fr)); align-content: start; column-gap: 16px; }
 .tiles .value { font-size: 1.75rem; font-weight: 650; line-height: 1.25; }
 
 .tiles .value small { font-size: 1.125rem; font-weight: 500; white-space: nowrap; }
