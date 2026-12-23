@@ -1,0 +1,174 @@
+import { chart, el, table } from "./chart.js";
+
+const STATE_MS = 10_000;
+const HISTORY_MS = 60_000;
+const $ = (id) => document.getElementById(id);
+const TEMP_COLORS = ["--temp-1", "--temp-2", "--temp-3"];
+
+let hours = 24;
+let state = null;
+let past = null;
+
+const number = (value, digits = 0) =>
+  value === null ? "–" : value.toLocaleString("en", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const litres = (v) => `${number(v)} L`;
+const watts = (v) => `${number(v)} W`;
+const percent = (v) => `${number(v)}%`;
+const celsius = (v) => `${number(v, 1)}°C`;
+const orMissing = (value, format) => (value === null ? "No reading" : format(value));
+
+async function get(path) {
+  const response = await fetch(path, { signal: AbortSignal.timeout(8000) });
+  if (response.status === 401) location.assign("/login");
+  if (!response.ok) throw new Error(`${path}: ${response.status}`);
+  return response.json();
+}
+
+function time(seconds, options = {}) {
+  return new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit", minute: "2-digit", timeZone: state.timezone, ...options,
+  }).format(new Date(seconds * 1000));
+}
+
+function waterCard(title, tank, color, ending, verb) {
+  const figure = el("p", { className: "figure" });
+  let detail;
+  if (tank.litres === null) {
+    figure.textContent = "–";
+    detail = "A tote is not reporting, so the total is unknown.";
+  } else if (tank.days === null) {
+    figure.append(number(tank.litres), el("small", { textContent: " L" }));
+    detail = tank.per_day === null
+      ? "The forecast appears after about 7 hours of readings."
+      : `Of ${litres(tank.capacity)}. No measurable change in the last day.`;
+  } else {
+    const days = tank.days > 30 ? "30+" : number(tank.days, 1);
+    figure.append(days, el("small", { textContent: ` days ${ending}` }));
+    detail = `${number(tank.litres)} of ${litres(tank.capacity)}, ${verb} ${litres(tank.per_day)} a day`;
+  }
+  const totes = el("div", { className: "totes" });
+  for (const tote of tank.totes) {
+    const level = el("div", { className: "level" });
+    level.style.height = `${(100 * (tote.litres ?? 0)) / tote.capacity}%`;
+    level.style.background = `var(${color})`;
+    totes.append(el("div", { className: "tote" },
+      el("div", { className: "vessel" }, level),
+      el("div", { textContent: tote.name }),
+      el("div", { className: "muted", textContent: orMissing(tote.litres, litres) })));
+  }
+  return el("div", { className: "card tank" },
+    el("div", {}, el("h3", { textContent: title }), figure, el("p", { className: "muted", textContent: detail })),
+    totes);
+}
+
+function tile(label, value, note) {
+  return el("div", { className: "card" },
+    el("dt", { textContent: label }),
+    el("dd", { className: "value", textContent: value }),
+    el("dd", { className: "note", textContent: note }));
+}
+
+function showState() {
+  document.title = state.camp;
+  $("camp").textContent = state.camp;
+  $("simulated").hidden = !state.simulated;
+  document.querySelector("main").hidden = false;
+
+  const alerts = state.alerts.map((a) => el("div", { className: "alert" },
+    el("strong", { textContent: a.title }),
+    el("span", { className: "muted", textContent: `since ${time(a.started, { weekday: "short" })}` })));
+  if (state.unsent) {
+    alerts.push(el("div", { className: "alert waiting" },
+      el("span", { textContent: `${state.unsent} phone alert${state.unsent > 1 ? "s" : ""} waiting for internet` })));
+  }
+  $("alerts").replaceChildren(...alerts);
+
+  const water = [];
+  if (state.fresh) water.push(waterCard("Fresh water", state.fresh, "--fresh", "left", "using"));
+  if (state.grey) water.push(waterCard("Grey water", state.grey, "--grey", "until full", "adding"));
+  $("water").replaceChildren(...water);
+
+  const { solar, battery, box } = state;
+  const flow = battery.watts === null ? "Charge or drain unknown"
+    : Math.abs(battery.watts) < 5 ? "Holding steady"
+    : `${battery.watts > 0 ? "Charging" : "Draining"} at ${watts(Math.abs(battery.watts))}`;
+  const fan = box.fan_on === null ? "Fan not reporting" : `Fan ${box.fan_on ? "on" : "off"}, starts at ${number(box.fan_at)}°C`;
+  $("tiles").replaceChildren(
+    tile("Battery charge", orMissing(battery.soc_pct, percent), flow),
+    tile("Solar now", orMissing(solar.watts, watts),
+      solar.today_wh === null ? "Today's total unknown" : `${number(solar.today_wh / 1000, 1)} kWh today`),
+    ...state.fridges.map((f) => tile(f.name, orMissing(f.temp_c, celsius), `Alert above ${number(state.limits.fridge_high_c)}°C`)),
+    tile("Battery box", orMissing(box.temp_c, celsius), fan));
+
+  const packs = table(["Battery", "Charge", "Health", "Capacity", "Temp", "Voltage", "Current"],
+    battery.packs.map((p) => [p.name, percent(p.soc_pct), percent(p.health_pct), `${number(p.capacity_ah)} Ah`,
+      celsius(p.temp_c), `${number(p.volts, 2)} V`, `${number(p.amps, 1)} A`]));
+  const controllers = table(["Controller", "Now", "Today"],
+    solar.controllers.map((c) => [c.name, watts(c.watts), `${number(c.today_wh === null ? null : c.today_wh / 1000, 2)} kWh`]));
+  $("equipment").replaceChildren(el("div", { className: "card" }, packs), el("div", { className: "card" }, controllers));
+}
+
+function showHistory() {
+  const cards = $("charts");
+  while (cards.children.length < 4) cards.append(el("div", { className: "card" }));
+  const paint = (list, colors) => list.map((s, i) => ({ ...s, color: colors[i % colors.length] }));
+  const base = { start: past.start, step: past.step, timeZone: state.timezone };
+  const [water, solar, battery, temps] = cards.children;
+  chart(water, { ...base, title: "Water stored (L)", format: litres, series: paint(past.water, ["--fresh", "--grey"]) });
+  chart(battery, { ...base, title: "Battery charge (%)", format: percent, max: 100, series: paint(past.battery, ["--battery"]) });
+  chart(solar, { ...base, title: "Solar power (W)", format: watts, series: paint(past.solar, ["--solar"]) });
+  chart(temps, {
+    ...base, title: "Temperature (°C)", format: celsius, series: paint(past.temps, TEMP_COLORS),
+    limit: { value: state.box.fan_at, name: "Fan starts at" },
+  });
+}
+
+async function refreshState() {
+  try {
+    state = await get("/api/state");
+    showState();
+    $("updated").className = "";
+    $("updated").textContent = `Updated ${time(state.now, { second: "2-digit" })}`;
+  } catch (error) {
+    console.error(error);
+    $("updated").className = "lost";
+    $("updated").textContent = state
+      ? `Can't reach the dashboard computer. Showing readings from ${time(state.now)}.`
+      : "Can't reach the dashboard computer. Retrying…";
+  }
+}
+
+async function refreshHistory() {
+  const wanted = hours;
+  try {
+    const result = await get(`/api/history?hours=${wanted}`);
+    if (wanted !== hours || !state) return; // a newer range was picked meanwhile
+    past = result;
+    showHistory();
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+for (const button of document.querySelectorAll("[data-hours]")) {
+  button.addEventListener("click", () => {
+    hours = Number(button.dataset.hours);
+    for (const other of document.querySelectorAll("[data-hours]")) {
+      other.setAttribute("aria-pressed", String(other === button));
+    }
+    refreshHistory();
+  });
+}
+let resizing;
+addEventListener("resize", () => {
+  clearTimeout(resizing);
+  resizing = setTimeout(() => past && showHistory(), 150);
+});
+
+async function repeat(work, ms) {
+  await work();
+  setTimeout(() => repeat(work, ms), ms);
+}
+await refreshState();
+setTimeout(() => repeat(refreshState, STATE_MS), STATE_MS);
+repeat(refreshHistory, HISTORY_MS);

@@ -1,0 +1,43 @@
+# Copy to config.toml and edit. Every setting is optional; these are the defaults.
+
+camp = "Camp"
+timezone = "America/Los_Angeles"
+data_dir = "data"
+sample_seconds = 30
+
+# Camp Wi-Fi: anyone on the network can view, no login.
+local_host = "0.0.0.0"
+local_port = 8080
+
+# Outside camp: always asks for the password. Point your tunnel here, never at
+# local_port. It only starts once you have run `python -m shunt set-password`.
+remote_host = "127.0.0.1"
+remote_port = 8081
+
+[equipment]
+# One name per item. The placeholders below are guesses, not a real inventory.
+fresh_totes = ["Fresh 1", "Fresh 2"]
+grey_totes = ["Grey 1", "Grey 2"]
+tote_litres = 1000
+controllers = ["Solar 1", "Solar 2"]
+batteries = ["Battery 1", "Battery 2"]
+fridges = ["Fridge"]
+
+[fan]
+on_c = 25.0
+off_c = 23.0
+
+[alerts]
+fresh_low_pct = 20
+grey_high_pct = 80
+water_days = 1.0       # also alert when fresh runs out, or grey fills, within this
+battery_low_pct = 30
+fridge_high_c = 5.0
+fridge_minutes = 30    # ignores someone holding the door open
+box_high_c = 45.0
+box_minutes = 10
+
+# Phone alerts through https://ntfy.sh. Leave the topic empty to send nothing.
+# Anyone who knows the topic can read the alerts, so use a long random name.
+ntfy_url = "https://ntfy.sh"
+ntfy_topic = ""

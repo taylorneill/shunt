@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Log in to Shunt</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="login">
+<form method="post" action="/login" class="card">
+  <h1>Camp dashboard</h1>
+  <label for="password">Camp password</label>
+  <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+  <p id="wrong" role="alert">That password isn't right. Try again.</p>
+  <button type="submit">Log in</button>
+  <p class="note">On camp Wi-Fi you don't need a password. Ask your camp lead for the local address.</p>
+</form>
+</body>
+</html>

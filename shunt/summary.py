@@ -1,0 +1,160 @@
+"""Turns raw readings into what the dashboard shows: totals, forecasts, series."""
+
+from .config import Config
+from .metrics import BOX_TEMP, FAN_ON, expected
+from .store import Store
+
+HOUR = 3600
+DAY = 86400
+MIN_FORECAST_HOURS = 6
+# An hourly change this large in the wrong direction is a refill or a pump-out.
+SERVICE_LITRES = 10
+
+
+def total(values: list[float | None]) -> float | None:
+    """The sum, or None if any part is missing: a partial total would mislead."""
+    return None if not values or None in values else sum(values)
+
+
+def add_series(series: list[list[float | None]]) -> list[float | None]:
+    return [total(list(values)) for values in zip(*series)]
+
+
+def litres_per_day(levels: list[float | None], direction: int) -> float | None:
+    """Average flow from hourly tank totals, leaving out refills and pump-outs.
+
+    direction is -1 for a tank that drains (fresh) and +1 for one that fills (grey).
+    """
+    changes = [
+        (after - before) * direction
+        for before, after in zip(levels, levels[1:])
+        if before is not None and after is not None
+    ]
+    normal = [change for change in changes if change > -SERVICE_LITRES]
+    if len(normal) < MIN_FORECAST_HOURS:
+        return None
+    return max(0.0, sum(normal) / len(normal) * 24)
+
+
+class Summary:
+    def __init__(self, config: Config, store: Store, simulated: bool):
+        self.config, self.store, self.simulated = config, store, simulated
+
+    def _names(self, kind: str, reading: str, items: list[str]) -> list[str]:
+        return [f"{kind}.{i}.{reading}" for i in range(1, len(items) + 1)]
+
+    def _water(self, kind: str, labels: list[str], values: dict, now: float) -> dict:
+        names = self._names(kind, "litres", labels)
+        capacity = self.config.equipment.tote_litres
+        levels = [values[name] for name in names]
+        litres = total(levels)
+        hourly = self.store.averages(names, int(now) - DAY, HOUR, 24)
+        rate = litres_per_day(add_series(list(hourly.values())), -1 if kind == "fresh" else 1)
+        days = None
+        if litres is not None and rate is not None and rate >= 1:
+            room = litres if kind == "fresh" else capacity * len(names) - litres
+            days = max(0.0, room) / rate
+        return {
+            "litres": litres,
+            "capacity": capacity * len(names),
+            "pct": None if litres is None else 100 * litres / (capacity * len(names)),
+            "per_day": rate,
+            "days": days,
+            "totes": [
+                {"name": label, "litres": level, "capacity": capacity}
+                for label, level in zip(labels, levels)
+            ],
+        }
+
+    def now(self, now: float) -> dict:
+        eq = self.config.equipment
+        latest = self.store.latest()
+        names = expected(self.config)
+        cutoff = now - self.config.stale_seconds
+        values = {
+            name: latest[name][1] if name in latest and latest[name][0] >= cutoff else None
+            for name in names
+        }
+        missing: dict[str, str] = {}
+        for name, label in names.items():
+            if values[name] is None:
+                missing[name.rsplit(".", 1)[0]] = label
+
+        def devices(kind: str, labels: list[str], readings: list[str]) -> list[dict]:
+            return [
+                {"name": label} | {r: values[f"{kind}.{i}.{r}"] for r in readings}
+                for i, label in enumerate(labels, 1)
+            ]
+
+        controllers = devices("solar", eq.controllers, ["watts", "today_wh"])
+        packs = devices(
+            "battery",
+            eq.batteries,
+            ["soc_pct", "health_pct", "capacity_ah", "temp_c", "volts", "amps"],
+        )
+        stored = total(
+            [
+                None if None in (p["soc_pct"], p["capacity_ah"]) else p["soc_pct"] * p["capacity_ah"]
+                for p in packs
+            ]
+        )
+        size = total([p["capacity_ah"] for p in packs])
+        flows = [None if None in (p["volts"], p["amps"]) else p["volts"] * p["amps"] for p in packs]
+        return {
+            "now": now,
+            "camp": self.config.camp,
+            "timezone": self.config.timezone,
+            "simulated": self.simulated,
+            "fresh": self._water("fresh", eq.fresh_totes, values, now) if eq.fresh_totes else None,
+            "grey": self._water("grey", eq.grey_totes, values, now) if eq.grey_totes else None,
+            "solar": {
+                "watts": total([c["watts"] for c in controllers]),
+                "today_wh": total([c["today_wh"] for c in controllers]),
+                "controllers": controllers,
+            },
+            "battery": {
+                "soc_pct": stored / size if stored is not None and size else None,
+                "watts": total(flows),
+                "packs": packs,
+            },
+            "box": {"temp_c": values[BOX_TEMP], "fan_on": values[FAN_ON], "fan_at": self.config.fan.on_c},
+            "fridges": devices("fridge", eq.fridges, ["temp_c"]),
+            "limits": {
+                "fridge_high_c": self.config.alerts.fridge_high_c,
+                "box_high_c": self.config.alerts.box_high_c,
+            },
+            "missing": missing,
+        }
+
+    def history(self, now: float, hours: int) -> dict:
+        eq = self.config.equipment
+        step = max(int(self.config.sample_seconds), hours * HOUR // 144)
+        count = hours * HOUR // step
+        start = int(now) - step * count
+
+        def summed(kind: str, reading: str, labels: list[str]) -> list[float | None]:
+            names = self._names(kind, reading, labels)
+            return add_series(list(self.store.averages(names, start, step, count).values()))
+
+        socs = summed("battery", "soc_pct", eq.batteries)
+        temps = [BOX_TEMP] + self._names("fridge", "temp_c", eq.fridges)
+        temp_series = self.store.averages(temps, start, step, count)
+        return {
+            "start": start,
+            "step": step,
+            "water": [
+                {"name": "Fresh water", "values": summed("fresh", "litres", eq.fresh_totes)},
+                {"name": "Grey water", "values": summed("grey", "litres", eq.grey_totes)},
+            ],
+            "solar": [{"name": "Solar power", "values": summed("solar", "watts", eq.controllers)}],
+            "battery": [
+                {
+                    "name": "Battery charge",
+                    "values": [None if v is None else v / len(eq.batteries) for v in socs],
+                }
+            ],
+            "temps": [
+                {"name": label, "values": temp_series[name]}
+                for name, label in zip(temps, ["Battery box", *eq.fridges])
+            ],
+        }
