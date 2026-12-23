@@ -15,7 +15,8 @@ remote_host = "127.0.0.1"
 remote_port = 8081
 
 [equipment]
-# One name per item. Only the batteries match the real camp; the rest are guesses.
+# One name per item. The batteries and controllers match the real camp; the tote
+# and fridge counts are guesses.
 fresh_totes = ["Fresh 1", "Fresh 2"]
 grey_totes = ["Grey 1", "Grey 2"]
 tote_litres = 1000
