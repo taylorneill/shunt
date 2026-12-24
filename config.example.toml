@@ -67,3 +67,10 @@ controllers = [
 batteries = [
     # "AA:BB:CC:DD:EE:11",
 ]
+
+# An ESP32 near the batteries that this computer reaches over Wi-Fi, for when it is
+# out of Bluetooth range itself. See "Use a relay" in README.md. Leave the address
+# empty to use this computer's own Bluetooth.
+[bluetooth.relay]
+address = ""           # "shunt-relay.local", or the board's IP address
+key = ""               # the api_key from esphome/secrets.yaml

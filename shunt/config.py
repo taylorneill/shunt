@@ -1,5 +1,7 @@
 """Settings, read from a TOML file. config.example.toml documents each one."""
 
+import base64
+import binascii
 import re
 import tomllib
 from dataclasses import dataclass, field, fields, is_dataclass
@@ -43,9 +45,26 @@ class Alerts:
 
 
 @dataclass
+class Relay:
+    address: str = ""
+    key: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.address:
+            return
+        try:
+            valid = len(base64.b64decode(self.key, validate=True)) == 32
+        except binascii.Error:
+            valid = False
+        if not valid:
+            raise ValueError("bluetooth.relay: the key must be the relay's api_key, 44 characters ending in =")
+
+
+@dataclass
 class Bluetooth:
     controllers: list[dict[str, str]] = field(default_factory=list)
     batteries: list[str] = field(default_factory=list)
+    relay: Relay = field(default_factory=Relay)
 
 
 @dataclass
@@ -114,3 +133,11 @@ def load(path: str | Path | None) -> Config:
         return Config()
     with open(path, "rb") as f:
         return _build(Config, tomllib.load(f))
+
+
+def load_relay(path: str | Path | None) -> Relay:
+    """Only the relay's settings, so devices can be found before the rest is filled in."""
+    if path is None:
+        return Relay()
+    with open(path, "rb") as f:
+        return _build(Relay, tomllib.load(f).get("bluetooth", {}).get("relay", {}), "bluetooth.relay.")

@@ -1,0 +1,41 @@
+# The Bluetooth relay: an ESP32 near the batteries that lets Shunt, anywhere on
+# camp Wi-Fi, read the solar controllers and batteries. README.md has the steps.
+#
+# Keep it on its own board, away from the fan controller, so that Bluetooth trouble
+# can never stop the fan.
+
+esphome:
+  name: shunt-relay
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+# Shunt connects here. Without the 0s the board would restart every 15 minutes
+# while the Pi is off.
+api:
+  reboot_timeout: 0s
+  encryption:
+    key: !secret api_key
+
+# Updates over Wi-Fi, so the board can stay in its enclosure.
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+logger:
+
+# Active scanning also asks devices for their names, which `shunt find` needs.
+esp32_ble_tracker:
+  scan_parameters:
+    active: true
+
+# Shunt connects to one battery at a time; the rest are spare.
+bluetooth_proxy:
+  active: true
+  connection_slots: 3

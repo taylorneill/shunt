@@ -10,7 +10,7 @@ viewing from outside camp, so the dashboard keeps working when the connection
 drops.
 
 **Status:** the solar controllers and batteries can be read over Bluetooth, but this
-has not been tried on real equipment yet. Water, fridge, battery box and outside
+has not been tried on real equipment yet, and neither has the relay. Water, fridge, battery box and outside
 air readings exist only in the simulator.
 
 ## Run it
@@ -33,7 +33,25 @@ To change names, equipment counts or alert limits, copy `config.example.toml` to
 ## Connect the controllers and batteries
 
 Shunt reads Victron SmartSolar controllers and Power Queen batteries over
-Bluetooth, from a computer within range of both.
+Bluetooth. Its computer must be within range of both, or use a relay.
+
+### Use a relay
+
+Neither device has Wi-Fi. A relay is an ESP32 board beside them that passes their
+Bluetooth on over camp Wi-Fi, so that Shunt's computer can be anywhere on the same
+network. Skip this if the computer is in range itself.
+
+1. On a laptop, install [ESPHome](https://esphome.io/guides/installing_esphome/).
+2. Copy `esphome/secrets.example.yaml` to `esphome/secrets.yaml` and fill it in.
+3. Plug the board into the laptop by USB and run
+   `esphome run esphome/relay.yaml`. Later updates go over Wi-Fi.
+4. Put the address and key in `config.toml` under `[bluetooth.relay]`.
+
+If the relay or Wi-Fi stops, solar and battery readings stop too, and Shunt picks
+them up again when it returns. Give the board a fixed address in the router if
+`shunt-relay.local` is not found.
+
+### Add the devices
 
 1. In VictronConnect, open each controller and go to the gear icon, the menu, then
    **Product info**. Turn on **Instant readout via Bluetooth** and copy the key
@@ -102,7 +120,8 @@ pytest
 A source is an object with a `step(ts, seconds)` method that returns readings
 named as in `shunt/metrics.py`, and `kinds`, the kinds of device it covers. Leave
 out any reading that failed, and the dashboard shows that device as not
-reporting. The sources are `shunt/simulator.py` and `shunt/bluetooth.py`.
+reporting. The sources are `shunt/simulator.py` and `shunt/bluetooth.py`, which can also work
+through `shunt/relay.py`.
 
 The battery box fan will run from its own controller. Shunt will report whether
 the fan is on, but the fan must not depend on Shunt.
