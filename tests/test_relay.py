@@ -257,7 +257,7 @@ def test_find_and_run_use_the_relay(source, monkeypatch, capsys):
 def test_relay_settings(tmp_path):
     key = base64.b64encode(bytes(32)).decode()
     path = tmp_path / "config.toml"
-    path.write_text(f'source = "bluetooth"\n[bluetooth.relay]\naddress = "r.local"\nkey = "{key}"\n')
+    path.write_text(f'source = "real"\n[bluetooth.relay]\naddress = "r.local"\nkey = "{key}"\n')
     assert load_relay(path) == Settings("r.local", key)
     assert load_relay(None).address == ""
     for bad in ("", "abc", "not base64!", base64.b64encode(bytes(16)).decode()):

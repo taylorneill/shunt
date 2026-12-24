@@ -44,20 +44,49 @@ class Alerts:
     ntfy_topic: str = ""
 
 
+def _check_key(where: str, key: str) -> None:
+    try:
+        valid = len(base64.b64decode(key, validate=True)) == 32
+    except binascii.Error:
+        valid = False
+    if not valid:
+        raise ValueError(f"{where}: the key must be the boards' api_key, 44 characters ending in =")
+
+
 @dataclass
 class Relay:
     address: str = ""
     key: str = ""
 
     def __post_init__(self) -> None:
-        if not self.address:
-            return
-        try:
-            valid = len(base64.b64decode(self.key, validate=True)) == 32
-        except binascii.Error:
-            valid = False
-        if not valid:
-            raise ValueError("bluetooth.relay: the key must be the relay's api_key, 44 characters ending in =")
+        if self.address:
+            _check_key("bluetooth.relay", self.key)
+
+
+@dataclass
+class Tote:
+    empty_cm: float = 0
+    full_cm: float = 0
+
+
+@dataclass
+class Boards:
+    key: str = ""
+    box: str = ""
+    water: str = ""
+    fresh: Tote = field(default_factory=Tote)
+    grey: Tote = field(default_factory=Tote)
+
+    def __post_init__(self) -> None:
+        if self.box or self.water:
+            _check_key("boards", self.key)
+        for name in ("fresh", "grey") if self.water else ():
+            tote = getattr(self, name)
+            if not 3 <= tote.full_cm < tote.empty_cm:
+                raise ValueError(
+                    f"boards.{name}: set empty_cm and full_cm to the distances from the sensor to"
+                    " the water, with full_cm the smaller and at least 3"
+                )
 
 
 @dataclass
@@ -82,6 +111,7 @@ class Config:
     fan: Fan = field(default_factory=Fan)
     alerts: Alerts = field(default_factory=Alerts)
     bluetooth: Bluetooth = field(default_factory=Bluetooth)
+    boards: Boards = field(default_factory=Boards)
 
     def __post_init__(self) -> None:
         if self.fan.off_c >= self.fan.on_c:
@@ -91,10 +121,11 @@ class Config:
         series = self.equipment.batteries_in_series
         if series < 1 or len(self.equipment.batteries) % series:
             raise ValueError("batteries must divide evenly into groups of batteries_in_series")
-        if self.source not in ("simulator", "bluetooth"):
-            raise ValueError('source must be "simulator" or "bluetooth"')
-        if self.source == "bluetooth":
+        if self.source not in ("simulator", "real"):
+            raise ValueError('source must be "simulator" or "real"')
+        if self.source == "real":
             self._check_bluetooth()
+            self._check_boards()
         self.tz = ZoneInfo(self.timezone)
 
     def _check_bluetooth(self) -> None:
@@ -110,6 +141,13 @@ class Config:
         addresses = [c["address"].lower() for c in ble.controllers] + [a.lower() for a in ble.batteries]
         if len(set(addresses)) != len(addresses):
             raise ValueError("bluetooth: the same address is listed twice")
+
+    def _check_boards(self) -> None:
+        eq, boards = self.equipment, self.boards
+        if boards.box and len(eq.fridges) != 1:
+            raise ValueError("boards.box reads one fridge, so equipment.fridges needs one name")
+        if boards.water and (len(eq.fresh_totes), len(eq.grey_totes)) != (1, 1):
+            raise ValueError("boards.water reads one fresh and one grey tote, so equipment needs one of each")
 
     @property
     def stale_seconds(self) -> float:
