@@ -1,9 +1,9 @@
 # Copy to config.toml and edit. Every setting is optional; these are the defaults.
 
 camp = "Camp"
-# "simulator" makes up a camp. "bluetooth" reads the real controllers and batteries
-# listed under [bluetooth] at the end; water, fridge, battery box and
-# outside air stay hidden until their sensors exist.
+# "simulator" makes up a camp. "real" reads the solar controllers and batteries
+# listed under [bluetooth], which it needs, and the controllers listed under
+# [boards]. Anything whose controller is not listed stays hidden.
 source = "simulator"
 timezone = "America/Los_Angeles"
 data_dir = "data"
@@ -19,10 +19,9 @@ remote_host = "127.0.0.1"
 remote_port = 8081
 
 [equipment]
-# One name per item. The batteries and controllers match the real camp; the tote
-# and fridge counts are guesses.
-fresh_totes = ["Fresh 1", "Fresh 2"]
-grey_totes = ["Grey 1", "Grey 2"]
+# One name per item, matching the real camp.
+fresh_totes = ["Fresh"]
+grey_totes = ["Grey"]
 tote_litres = 1000
 controllers = ["Solar 1", "Solar 2"]
 # List batteries that are wired in series next to each other: here 1 with 2, 3 with
@@ -38,6 +37,8 @@ battery_volts = 12.8
 battery_ah = 100
 fridges = ["Fridge"]
 
+# For the simulator and the chart. The real fan follows the numbers at the top of
+# esphome/battery-box.yaml, so keep the two the same.
 [fan]
 on_c = 25.0
 off_c = 23.0
@@ -68,3 +69,27 @@ controllers = [
 batteries = [
     # "AA:BB:CC:DD:EE:11",
 ]
+
+# An ESP32 near the batteries that this computer reaches over Wi-Fi, for when it is
+# out of Bluetooth range itself. See "Use a relay" in README.md. Leave the address
+# empty to use this computer's own Bluetooth.
+[bluetooth.relay]
+address = ""           # "shunt-relay.local", or the board's IP address
+key = ""               # the api_key from esphome/secrets.yaml
+
+# The battery box and water controllers. Leave an address empty until that one is
+# built.
+[boards]
+key = ""               # the api_key from esphome/secrets.yaml
+box = ""               # "shunt-box.local": fan, battery box, fridge, outside air
+water = ""             # "shunt-water.local": fresh and grey totes
+
+# The sensor's distance to the water, measured with each tote empty and at 1000 L.
+# See "Measure the totes" in README.md.
+[boards.fresh]
+empty_cm = 0
+full_cm = 0
+
+[boards.grey]
+empty_cm = 0
+full_cm = 0

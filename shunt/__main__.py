@@ -20,7 +20,9 @@ def main() -> None:
         from .bluetooth import find
 
         try:
-            asyncio.run(find())
+            asyncio.run(find(config_module.load_relay(path)))
+        except (OSError, ValueError) as error:
+            sys.exit(f"shunt: {error}")
         except Exception as error:
             sys.exit(f"shunt: Bluetooth is not working: {error}")
         return
