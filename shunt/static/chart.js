@@ -29,7 +29,8 @@ function ticks(max, min) {
   const out = [];
   for (let v = Math.floor(min / step) * step; ; v += step) {
     out.push(v);
-    if (v >= max) return out;
+    // Always two ticks, or a chart of only zeros would have no height.
+    if (v >= max && out.length > 1) return out;
   }
 }
 
