@@ -81,10 +81,10 @@ class Board:
     async def _catch_up(self, action) -> None:
         """Fetch the readings kept while there was no connection, oldest first."""
         count, after = 0, -1
+        # A second less, so that the last row does not come twice.
+        age = min(HISTORY_SECONDS, max(0, int(time.time() - self._last) - 1))
         try:
             while True:
-                # A second less, so that the last row does not come twice.
-                age = min(HISTORY_SECONDS, max(0, int(time.time() - self._last) - 1))
                 answer = await self._client.execute_service(
                     action, {"after": after, "max_age": age}, return_response=True, timeout=ANSWER_SECONDS
                 )

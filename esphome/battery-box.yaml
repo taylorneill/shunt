@@ -12,11 +12,6 @@ packages:
   common: !include common.yaml
 
 # Lets Shunt fetch the readings it missed; see history.h.
-globals:
-  - id: history
-    type: History<4, 100>
-    initial_value: '{{"Box temperature", "Fridge temperature", "Outside air temperature", "Fan"}}'
-
 api:
   actions:
     - action: history
@@ -25,13 +20,13 @@ api:
         max_age: int
       then:
         - api.respond:
-            data: id(history).page(after, max_age, root);
+            data: box_history().page(after, max_age, root);
 
 script:
   - id: remember
     then:
       - lambda: |-
-          id(history).add({id(box_temperature).state, id(fridge_temperature).state,
+          box_history().add({id(box_temperature).state, id(fridge_temperature).state,
                            id(air_temperature).state, id(fan).state ? 1.0f : 0.0f});
 
 esphome:

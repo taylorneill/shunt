@@ -11,11 +11,6 @@ esphome:
     - history.h
 
 # Lets Shunt fetch the readings it missed; see history.h.
-globals:
-  - id: history
-    type: History<2, 10>
-    initial_value: '{{"Fresh distance", "Grey distance"}}'
-
 api:
   actions:
     - action: history
@@ -24,12 +19,12 @@ api:
         max_age: int
       then:
         - api.respond:
-            data: id(history).page(after, max_age, root);
+            data: water_history().page(after, max_age, root);
 
 interval:
   - interval: 30s
     then:
-      - lambda: "id(history).add({id(fresh_distance).state, id(grey_distance).state});"
+      - lambda: "water_history().add({id(fresh_distance).state, id(grey_distance).state});"
 
 uart:
   - id: fresh_wire

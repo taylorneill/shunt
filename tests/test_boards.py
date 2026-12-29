@@ -165,6 +165,7 @@ def test_kept_readings_fill_an_outage(monkeypatch):
         assert all(abs(a - b) <= 1 for (a, _), (b, _) in zip(temps, expected))
         assert sum("box.1.fan_on" in r for _, r in late) == 119
         assert fake.asked[0][1] == pytest.approx(3584, abs=2)
+        assert len({age for _, age in fake.asked[2:]}) == 1  # rows close together all come
         assert fake.asked[2][1] < 2200  # it carried on where it was cut off
 
     run_with(monkeypatch, fake, Settings(KEY, box="127.0.0.1"), test, {"box.1.temp_c": (now - 3585, 21)})

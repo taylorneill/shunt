@@ -69,3 +69,14 @@ template<size_t N, int SCALE> class History {
   std::array<Row, HISTORY_ROWS> rows_{};
   uint32_t count_{0};
 };
+
+// One for each board. Only the one its file uses takes up memory.
+inline History<4, 100> &box_history() {
+  static History<4, 100> history{{"Box temperature", "Fridge temperature", "Outside air temperature", "Fan"}};
+  return history;
+}
+
+inline History<2, 10> &water_history() {
+  static History<2, 10> history{{"Fresh distance", "Grey distance"}};
+  return history;
+}
