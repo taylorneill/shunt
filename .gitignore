@@ -225,3 +225,7 @@ __marimo__/
 # Shunt
 /data/
 /config.toml
+
+# ESPHome
+/esphome/secrets.yaml
+/esphome/.esphome/

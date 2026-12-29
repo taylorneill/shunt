@@ -1,0 +1,21 @@
+# The Bluetooth relay: an ESP32 near the batteries that lets Shunt, anywhere on
+# camp Wi-Fi, read the solar controllers and batteries. README.md has the steps.
+#
+# Keep it on its own board, away from the fan controller, so that Bluetooth trouble
+# can never stop the fan.
+
+packages:
+  common: !include common.yaml
+
+esphome:
+  name: shunt-relay
+
+# Active scanning also asks devices for their names, which `shunt find` needs.
+esp32_ble_tracker:
+  scan_parameters:
+    active: true
+
+# Shunt connects to one battery at a time; the rest are spare.
+bluetooth_proxy:
+  active: true
+  connection_slots: 3

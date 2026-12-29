@@ -1,0 +1,73 @@
+# The battery box controller: runs the fan, and reads the box, fridge and outside
+# air temperatures.
+#
+# The fan is decided here and nowhere else, so it works with no Wi-Fi and no Pi.
+# Shunt can see whether it is on but cannot switch it.
+
+substitutions:
+  fan_on_c: "25"
+  fan_off_c: "23"
+
+packages:
+  common: !include common.yaml
+
+esphome:
+  name: shunt-box
+
+wifi:
+  reboot_timeout: 0s  # never restart, and stop the fan, because Wi-Fi is down
+
+# One pin per probe, each with its own 4.7k resistor to 3V3. That tells the probes
+# apart without looking up their serial numbers, and a damaged cable to the fridge
+# cannot take the box probe with it.
+one_wire:
+  - platform: gpio
+    id: box_wire
+    pin: GPIO4
+  - platform: gpio
+    id: fridge_wire
+    pin: GPIO27
+  - platform: gpio
+    id: air_wire
+    pin: GPIO26
+
+sensor:
+  - platform: dallas_temp
+    one_wire_id: box_wire
+    id: box_temperature
+    name: Box temperature
+    update_interval: 10s
+    filters:
+      - timeout: 60s  # a stuck reading becomes no reading
+  - platform: dallas_temp
+    one_wire_id: fridge_wire
+    name: Fridge temperature
+    update_interval: 10s
+  - platform: dallas_temp
+    one_wire_id: air_wire
+    name: Outside air temperature
+    update_interval: 10s
+
+switch:
+  - platform: gpio
+    id: fan
+    pin: GPIO25
+    internal: true  # nothing on the network can switch it
+    restore_mode: ALWAYS_ON  # runs until the first reading says otherwise
+
+binary_sensor:
+  - platform: template
+    name: Fan
+    lambda: return id(fan).state;
+
+interval:
+  - interval: 5s
+    then:
+      - lambda: |-
+          const float box = id(box_temperature).state;
+          // With no reading, a running fan is the safe choice.
+          if (std::isnan(box) || box >= ${fan_on_c}) {
+            if (!id(fan).state) id(fan).turn_on();
+          } else if (box <= ${fan_off_c}) {
+            if (id(fan).state) id(fan).turn_off();
+          }

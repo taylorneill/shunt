@@ -82,6 +82,7 @@ def test_no_forecast_without_enough_history():
 
 
 def test_days_left_from_stored_readings(monitor):
+    monitor.config.equipment.fresh_totes = ["A", "B"]
     monitor.store.add(
         [
             (NOW - s, {"fresh.1.litres": 200 + s / 360, "fresh.2.litres": 100})
@@ -95,6 +96,7 @@ def test_days_left_from_stored_readings(monitor):
 
 
 def test_a_silent_tote_makes_the_total_unknown(monitor):
+    monitor.config.equipment.fresh_totes = ["A", "B"]
     monitor.store.add([(NOW - 3600, {"fresh.1.litres": 900}), (NOW, {"fresh.2.litres": 500})])
     state = monitor.summary.now(NOW)
     assert state["fresh"]["litres"] is None
@@ -245,11 +247,11 @@ def test_alert_waits_then_raises_once_then_clears(config):
 
 def test_alert_text_has_metric_and_imperial(monitor, config):
     values = reading(
-        config, fresh__1__litres=0, fresh__2__litres=378.5411784, fridge__1__temp_c=10
+        config, fresh__1__litres=189.2705892, fridge__1__temp_c=10
     )
     monitor.store.add([(NOW, values)])
     bodies = {c.key: c.body for c in checks(config, monitor.summary.now(NOW))}
-    assert bodies["fresh_low"] == "379 of 2,000 L (100 of 528 gal)."
+    assert bodies["fresh_low"] == "189 of 1,000 L (50 of 264 gal)."
     assert bodies["fridge_warm.1"] == "10.0°C (50.0°F)."
 
 

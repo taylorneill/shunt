@@ -1,0 +1,38 @@
+# The water controller: one level sensor in the lid of each tote, looking down.
+# It reports the distance to the water. Shunt turns that into litres, using the
+# distances measured for each tote in config.toml.
+
+packages:
+  common: !include common.yaml
+
+esphome:
+  name: shunt-water
+
+uart:
+  - id: fresh_wire
+    rx_pin: GPIO16
+    baud_rate: 9600
+  - id: grey_wire
+    rx_pin: GPIO17
+    baud_rate: 9600
+
+# The sensors read several times a second. The middle of about 30 readings ignores
+# splashes and stray echoes. They report mm; Shunt uses cm.
+sensor:
+  - platform: a02yyuw
+    uart_id: fresh_wire
+    name: Fresh distance
+    unit_of_measurement: cm
+    accuracy_decimals: 1
+    filters: &steady
+      - median:
+          window_size: 31
+          send_every: 15
+          send_first_at: 15
+      - multiply: 0.1
+  - platform: a02yyuw
+    uart_id: grey_wire
+    name: Grey distance
+    unit_of_measurement: cm
+    accuracy_decimals: 1
+    filters: *steady

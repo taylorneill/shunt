@@ -1,5 +1,7 @@
 """Settings, read from a TOML file. config.example.toml documents each one."""
 
+import base64
+import binascii
 import re
 import tomllib
 from dataclasses import dataclass, field, fields, is_dataclass
@@ -9,8 +11,8 @@ from zoneinfo import ZoneInfo
 
 @dataclass
 class Equipment:
-    fresh_totes: list[str] = field(default_factory=lambda: ["Fresh 1", "Fresh 2"])
-    grey_totes: list[str] = field(default_factory=lambda: ["Grey 1", "Grey 2"])
+    fresh_totes: list[str] = field(default_factory=lambda: ["Fresh"])
+    grey_totes: list[str] = field(default_factory=lambda: ["Grey"])
     tote_litres: float = 1000
     controllers: list[str] = field(default_factory=lambda: ["Solar 1", "Solar 2"])
     batteries: list[str] = field(
@@ -42,10 +44,56 @@ class Alerts:
     ntfy_topic: str = ""
 
 
+def _check_key(where: str, key: str) -> None:
+    try:
+        valid = len(base64.b64decode(key, validate=True)) == 32
+    except binascii.Error:
+        valid = False
+    if not valid:
+        raise ValueError(f"{where}: the key must be the boards' api_key, 44 characters ending in =")
+
+
+@dataclass
+class Relay:
+    address: str = ""
+    key: str = ""
+
+    def __post_init__(self) -> None:
+        if self.address:
+            _check_key("bluetooth.relay", self.key)
+
+
+@dataclass
+class Tote:
+    empty_cm: float = 0
+    full_cm: float = 0
+
+
+@dataclass
+class Boards:
+    key: str = ""
+    box: str = ""
+    water: str = ""
+    fresh: Tote = field(default_factory=Tote)
+    grey: Tote = field(default_factory=Tote)
+
+    def __post_init__(self) -> None:
+        if self.box or self.water:
+            _check_key("boards", self.key)
+        for name in ("fresh", "grey") if self.water else ():
+            tote = getattr(self, name)
+            if not 3 <= tote.full_cm < tote.empty_cm:
+                raise ValueError(
+                    f"boards.{name}: set empty_cm and full_cm to the distances from the sensor to"
+                    " the water, with full_cm the smaller and at least 3"
+                )
+
+
 @dataclass
 class Bluetooth:
     controllers: list[dict[str, str]] = field(default_factory=list)
     batteries: list[str] = field(default_factory=list)
+    relay: Relay = field(default_factory=Relay)
 
 
 @dataclass
@@ -63,6 +111,7 @@ class Config:
     fan: Fan = field(default_factory=Fan)
     alerts: Alerts = field(default_factory=Alerts)
     bluetooth: Bluetooth = field(default_factory=Bluetooth)
+    boards: Boards = field(default_factory=Boards)
 
     def __post_init__(self) -> None:
         if self.fan.off_c >= self.fan.on_c:
@@ -72,10 +121,11 @@ class Config:
         series = self.equipment.batteries_in_series
         if series < 1 or len(self.equipment.batteries) % series:
             raise ValueError("batteries must divide evenly into groups of batteries_in_series")
-        if self.source not in ("simulator", "bluetooth"):
-            raise ValueError('source must be "simulator" or "bluetooth"')
-        if self.source == "bluetooth":
+        if self.source not in ("simulator", "real"):
+            raise ValueError('source must be "simulator" or "real"')
+        if self.source == "real":
             self._check_bluetooth()
+            self._check_boards()
         self.tz = ZoneInfo(self.timezone)
 
     def _check_bluetooth(self) -> None:
@@ -91,6 +141,13 @@ class Config:
         addresses = [c["address"].lower() for c in ble.controllers] + [a.lower() for a in ble.batteries]
         if len(set(addresses)) != len(addresses):
             raise ValueError("bluetooth: the same address is listed twice")
+
+    def _check_boards(self) -> None:
+        eq, boards = self.equipment, self.boards
+        if boards.box and len(eq.fridges) != 1:
+            raise ValueError("boards.box reads one fridge, so equipment.fridges needs one name")
+        if boards.water and (len(eq.fresh_totes), len(eq.grey_totes)) != (1, 1):
+            raise ValueError("boards.water reads one fresh and one grey tote, so equipment needs one of each")
 
     @property
     def stale_seconds(self) -> float:
@@ -114,3 +171,11 @@ def load(path: str | Path | None) -> Config:
         return Config()
     with open(path, "rb") as f:
         return _build(Config, tomllib.load(f))
+
+
+def load_relay(path: str | Path | None) -> Relay:
+    """Only the relay's settings, so devices can be found before the rest is filled in."""
+    if path is None:
+        return Relay()
+    with open(path, "rb") as f:
+        return _build(Relay, tomllib.load(f).get("bluetooth", {}).get("relay", {}), "bluetooth.relay.")

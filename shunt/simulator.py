@@ -36,7 +36,7 @@ class Simulator:
             old.get(f"fresh.{i + 1}.litres", cap * (0.95 if i == n - 1 else 0.6)) for i in range(n)
         ]
         self.grey = [
-            old.get(f"grey.{i + 1}.litres", cap * (0.7 if i == 0 else 0.02))
+            old.get(f"grey.{i + 1}.litres", cap * (0.3 if i == 0 else 0.02))
             for i in range(len(eq.grey_totes))
         ]
         self.today_wh = [

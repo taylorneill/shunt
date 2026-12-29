@@ -15,6 +15,10 @@ dependencies = [
     # Both are young and change their interfaces between minor versions.
     "aiobmsble>=0.33.0,<0.34",
     "victron-ble>=0.9.4,<0.10",
+    # These reach the relay and controllers, and only work in matching versions.
+    "aioesphomeapi>=46.35,<47",
+    "bleak-esphome>=4.1,<5",
+    "habluetooth>=10.0.1,<11",
 ]
 
 [project.optional-dependencies]

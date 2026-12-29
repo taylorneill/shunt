@@ -9,9 +9,8 @@ Wi-Fi open it directly. The internet is only needed for phone alerts and for
 viewing from outside camp, so the dashboard keeps working when the connection
 drops.
 
-**Status:** the solar controllers and batteries can be read over Bluetooth, but this
-has not been tried on real equipment yet. Water, fridge, battery box and outside
-air readings exist only in the simulator.
+**Status:** everything is written, but nothing has been tried on real equipment yet.
+Until it is connected, Shunt shows a simulated camp.
 
 ## Run it
 
@@ -30,10 +29,41 @@ phone on the same network. The first start makes up three days of history.
 To change names, equipment counts or alert limits, copy `config.example.toml` to
 `config.toml` and edit it. Readings are kept in `data/`.
 
-## Connect the controllers and batteries
+## Set up the boards
+
+Three ESP32 boards run [ESPHome](https://esphome.io/) and talk to Shunt over camp
+Wi-Fi (2.4 GHz only). Each works without the others.
+
+| File | Board | What it does |
+| --- | --- | --- |
+| `esphome/battery-box.yaml` | `shunt-box` | Runs the fan. Reads the battery box, fridge and outside air. |
+| `esphome/water.yaml` | `shunt-water` | Measures the fresh and grey totes. |
+| `esphome/relay.yaml` | `shunt-relay` | Passes on Bluetooth from the solar controllers and batteries, which have no Wi-Fi. Not needed if Shunt's computer is within Bluetooth range of them. |
+
+1. On a laptop, install [ESPHome](https://esphome.io/guides/installing_esphome/).
+2. Copy `esphome/secrets.example.yaml` to `esphome/secrets.yaml` and fill it in.
+3. Plug a board into the laptop by USB, with its other power disconnected, and run
+   `esphome run esphome/battery-box.yaml`, or the file for that board. Later updates
+   go over Wi-Fi.
+4. Put its address and the key in `config.toml`: under `[boards]`, or
+   `[bluetooth.relay]` for the relay.
+
+If a `.local` address is not found, give the board a fixed address in the router and
+use that. When a board or Wi-Fi stops, its readings stop too, and Shunt picks them up
+again when it returns. The fan never depends on Wi-Fi or Shunt: it runs from 25°C
+until the box is down to 23°C, and whenever the box probe gives no reading.
+
+### Measure the totes
+
+1. With the sensor fitted and the tote empty, run `esphome logs esphome/water.yaml`
+   and note the distance it shows. That is `empty_cm`.
+2. Fill the tote to 1000 L and note the distance again. That is `full_cm`.
+3. Put both under `[boards.fresh]` or `[boards.grey]` in `config.toml`.
+
+## Connect the solar controllers and batteries
 
 Shunt reads Victron SmartSolar controllers and Power Queen batteries over
-Bluetooth, from a computer within range of both.
+Bluetooth, through the relay or its own computer's Bluetooth.
 
 1. In VictronConnect, open each controller and go to the gear icon, the menu, then
    **Product info**. Turn on **Instant readout via Bluetooth** and copy the key
@@ -41,7 +71,7 @@ Bluetooth, from a computer within range of both.
 2. Close VictronConnect and the battery app on every phone. While one is
    connected, the device can be invisible to Shunt.
 3. Run `python -m shunt find` to list the addresses.
-4. In `config.toml`, set `source = "bluetooth"` and fill in `[bluetooth]`. The
+4. In `config.toml`, set `source = "real"` and fill in `[bluetooth]`. The
    example file shows the format.
 5. Run `python -m shunt`. The log says when each device is first read, or why it
    could not be.
@@ -102,7 +132,5 @@ pytest
 A source is an object with a `step(ts, seconds)` method that returns readings
 named as in `shunt/metrics.py`, and `kinds`, the kinds of device it covers. Leave
 out any reading that failed, and the dashboard shows that device as not
-reporting. The sources are `shunt/simulator.py` and `shunt/bluetooth.py`.
-
-The battery box fan will run from its own controller. Shunt will report whether
-the fan is on, but the fan must not depend on Shunt.
+reporting. The sources are `shunt/simulator.py` and `shunt/camp.py`, which joins
+`shunt/bluetooth.py` and `shunt/boards.py`.

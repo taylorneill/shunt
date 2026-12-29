@@ -44,9 +44,9 @@ class Monitor:
         if simulated:
             self.source = Simulator(config, {name: value for name, (_, value) in latest.items()})
         else:
-            from .bluetooth import Bluetooth  # only load the Bluetooth stack if it is used
+            from .camp import Camp  # only load the device libraries if they are used
 
-            self.source = Bluetooth(config)
+            self.source = Camp(config)
         self.started = time.time()
         self.last = max((ts for ts, _ in latest.values()), default=0)
         self.summary = Summary(config, self.store, self.source)

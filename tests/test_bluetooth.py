@@ -32,7 +32,7 @@ def addresses(key=KEY):
 
 @pytest.fixture
 def config(tmp_path):
-    return Config(source="bluetooth", data_dir=str(tmp_path), bluetooth=addresses())
+    return Config(source="real", data_dir=str(tmp_path), bluetooth=addresses())
 
 
 def advertise(source, address, data=None):
@@ -123,7 +123,7 @@ def test_silent_batteries_do_not_make_the_controllers_look_stale(config):
 
 def test_page_shows_only_what_bluetooth_covers(config):
     monitor = Monitor(config)
-    advertise(monitor.source, "AA:01", CONTROLLER)
+    advertise(monitor.source._parts[0], "AA:01", CONTROLLER)
     now = monitor.started + 1
     monitor.sample(now)
     state = monitor.summary.now(now)
@@ -150,4 +150,4 @@ def test_page_shows_only_what_bluetooth_covers(config):
 )
 def test_bad_bluetooth_settings_are_explained(ble, message):
     with pytest.raises(ValueError, match=message):
-        Config(source="bluetooth", bluetooth=ble)
+        Config(source="real", bluetooth=ble)

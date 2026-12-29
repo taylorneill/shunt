@@ -4,13 +4,15 @@ Victron controllers broadcast their readings, encrypted with a key shown in the
 VictronConnect app, so they only need listening to. Power Queen batteries must be
 connected to and asked. Many Bluetooth adapters do not listen and connect well at
 the same time, so this alternates: listen for a while, then ask each battery.
+
+The Bluetooth radio is this computer's own, or a relay's (see relay.py).
 """
 
 import asyncio
 import logging
 import threading
 import time
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 
 from aiobmsble import BMSConfig, BMSSample
 from aiobmsble.bms.redodo_bms import BMS
@@ -21,6 +23,7 @@ from victron_ble.devices import SolarCharger, detect_device_type
 from victron_ble.exceptions import AdvertisementKeyMismatchError
 
 from .config import Config
+from .config import Relay as RelaySettings
 
 log = logging.getLogger(__name__)
 
@@ -74,12 +77,27 @@ async def ask_battery(device: BLEDevice) -> BMSSample:
             await bms.disconnect()
 
 
+async def listen(callback, seconds: float) -> None:
+    async with BleakScanner(callback):
+        await asyncio.sleep(seconds)
+
+
+def open_relay(settings: RelaySettings):
+    """A context that gives a Relay, or None when there is none to use."""
+    if not settings.address:
+        return nullcontext()
+    from .relay import Relay  # only load it if it is used
+
+    return Relay(settings)
+
+
 class Bluetooth:
     simulated = False
     kinds = frozenset({"solar", "battery"})
 
     def __init__(self, config: Config):
         ble = config.bluetooth
+        self._relay = ble.relay
         self._chargers = {
             c["address"].lower(): (number, SolarCharger(c["key"]))
             for number, c in enumerate(ble.controllers, 1)
@@ -127,10 +145,9 @@ class Bluetooth:
         else:
             self._report(address, None)
 
-    async def cycle(self) -> None:
+    async def cycle(self, listen=listen) -> None:
         self._found.clear()
-        async with BleakScanner(self.on_advertisement):
-            await asyncio.sleep(LISTEN_SECONDS)
+        await listen(self.on_advertisement, LISTEN_SECONDS)
         for address, number in self._batteries.items():
             if address not in self._found:
                 self._report(address, "not found, check it is on, in range and not open in its app")
@@ -145,16 +162,21 @@ class Bluetooth:
                 self._report(address, None)
 
     async def run(self) -> None:
-        while True:
-            started = time.monotonic()
-            try:
-                await self.cycle()
-            except Exception as error:
-                log.warning("Bluetooth is not working, will retry: %s", error)
-            await asyncio.sleep(max(5, CYCLE_SECONDS - (time.monotonic() - started)))
+        async with open_relay(self._relay) as relay:
+            fault = None
+            while True:
+                started = time.monotonic()
+                try:
+                    await self.cycle(relay.listen if relay else listen)
+                    fault = None
+                except Exception as error:
+                    if fault != str(error):  # say it once, not on every try
+                        fault = str(error)
+                        log.warning("Bluetooth is not working, will keep trying: %s", error)
+                await asyncio.sleep(max(5, CYCLE_SECONDS - (time.monotonic() - started)))
 
 
-async def find(seconds: float = 20) -> None:
+async def find(settings: RelaySettings, seconds: float = 20) -> None:
     """List nearby controllers and batteries, for filling in config.toml."""
     controllers: dict[str, str] = {}
     batteries: dict[str, str] = {}
@@ -166,9 +188,9 @@ async def find(seconds: float = 20) -> None:
         elif name.startswith(BATTERY_NAMES):
             batteries[device.address] = name
 
-    print(f"Listening for {seconds:.0f} seconds...")
-    async with BleakScanner(seen):
-        await asyncio.sleep(seconds)
+    print(f"Listening for {seconds:.0f} seconds{' through the relay' if settings.address else ''}...")
+    async with open_relay(settings) as relay:
+        await (relay.listen if relay else listen)(seen, seconds)
     for title, devices, hint in (
         ("Solar controllers", controllers, "Turn on Instant Readout in VictronConnect."),
         ("Batteries", batteries, "Close the battery app on every phone, then try again."),

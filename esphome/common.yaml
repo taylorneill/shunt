@@ -1,0 +1,25 @@
+# Settings every board shares. The other files include this one.
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+# Shunt connects here. Without the 0s a board would restart every 15 minutes
+# while the Pi is off.
+api:
+  reboot_timeout: 0s
+  encryption:
+    key: !secret api_key
+
+# Updates over Wi-Fi, so the boards can stay in their enclosures. They need the
+# same key.
+ota:
+  - platform: esphome
+    encryption: {}
+
+logger:
