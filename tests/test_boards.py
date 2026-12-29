@@ -2,7 +2,9 @@
 
 import asyncio
 import base64
+import json
 import math
+import time
 
 import pytest
 from aioesphomeapi import APIClient, api_pb2
@@ -25,6 +27,9 @@ class FakeBoard(FakeRelay):
 
     def __init__(self, **values):
         super().__init__()
+        self.kept = []  # (when, values) as history.h keeps them
+        self.asked = []
+        self.drop_after_pages = None
         self.values = {name.replace("_", " "): value for name, value in values.items()}
 
     def states(self, names):
@@ -50,14 +55,31 @@ class FakeBoard(FakeRelay):
                 for key, name in enumerate(self.values, 1):
                     kind = "BinarySensor" if name == "Fan" else "Sensor"
                     yield getattr(api_pb2, f"ListEntities{kind}Response")(key=key, name=name)
+                if self.kept:
+                    action = api_pb2.ListEntitiesServicesResponse(name="history", key=99)
+                    for name in ("after", "max_age"):
+                        action.args.add(name=name, type=api_pb2.SERVICE_ARG_TYPE_INT)
+                    yield action
                 yield api_pb2.ListEntitiesDoneResponse()
+            case "ExecuteServiceRequest":
+                after, max_age = (arg.int_ for arg in m.args)
+                self.asked.append((after, max_age))
+                if self.drop_after_pages == len(self.asked) - 1:
+                    self.drop_after_pages = None
+                    return self.drop()
+                ages = [(i, round((time.time() - ts) * 1000), v) for i, (ts, v) in enumerate(self.kept)]
+                rows = [[i, age, *v] for i, age, v in ages if i > after and age // 1000 <= max_age]
+                page = {"names": [n for n in self.values if n != "Unkept"], "rows": rows[:50]}
+                yield api_pb2.ExecuteServiceResponse(
+                    call_id=m.call_id, success=True, response_data=json.dumps(page).encode()
+                )
             case "SubscribeStatesRequest":
                 yield from self.states(self.values)
             case _:
                 yield from super().answers(m, writer)
 
 
-def run_with(monkeypatch, fake, settings, test):
+def run_with(monkeypatch, fake, settings, test, latest={}):
     async def until(source, name):
         async with asyncio.timeout(20):
             seen = {}
@@ -75,7 +97,7 @@ def run_with(monkeypatch, fake, settings, test):
                     address, fake.port, *args, noise_psk=None
                 ),
             )
-            source = Boards(Config(boards=settings))
+            source = Boards(Config(boards=settings), latest)
             running = asyncio.create_task(source.run())
             try:
                 await test(source, lambda name: until(source, name))
@@ -114,7 +136,46 @@ def test_water(monkeypatch):
     fake = FakeBoard(Fresh_distance=35.0, Grey_distance=60.0)
 
     async def test(source, until):
-        assert await until("grey.1.litres") == {"fresh.1.litres": 750, "grey.1.litres": 500}
+        assert await until("grey.1.litres") == {
+            "fresh.1.distance_cm": 35,
+            "fresh.1.litres": 750,
+            "grey.1.distance_cm": 60,
+            "grey.1.litres": 500,
+        }
+
+    run_with(monkeypatch, fake, Settings(KEY, water="127.0.0.1", **TOTES), test)
+
+
+def test_kept_readings_fill_an_outage(monkeypatch):
+    now = time.time()
+    fake = FakeBoard(Box_temperature=24.5, Fan=False)
+    # 2 hours of rows, of which Shunt already has the first hour.
+    fake.kept = [(now - 7200 + 30 * i, [20 + i / 100, i % 2]) for i in range(240)]
+    fake.kept[200][1][0] = None
+    monkeypatch.setattr(boards, "ANSWER_SECONDS", 1)
+    fake.drop_after_pages = 1  # the connection fails after the first page
+
+    async def test(source, until):
+        live = await until("box.1.fan_on")
+        assert live == {"box.1.temp_c": 24.5, "box.1.fan_on": 0}  # old ones never pass for new
+        late = [(ts, readings) for ts, readings, late in source.inbox.take() if late]
+        temps = [(round(ts - now), r["box.1.temp_c"]) for ts, r in late if "box.1.temp_c" in r]
+        expected = [(30 * i - 7200, 20 + i / 100) for i in range(121, 240) if i != 200]
+        assert [t for _, t in temps] == [t for _, t in expected]
+        assert all(abs(a - b) <= 1 for (a, _), (b, _) in zip(temps, expected))
+        assert sum("box.1.fan_on" in r for _, r in late) == 119
+        assert fake.asked[0][1] == pytest.approx(3584, abs=2)
+        assert fake.asked[2][1] < 2200  # it carried on where it was cut off
+
+    run_with(monkeypatch, fake, Settings(KEY, box="127.0.0.1"), test, {"box.1.temp_c": (now - 3585, 21)})
+
+
+def test_unreadable_kept_readings_do_not_stop_new_ones(monkeypatch):
+    fake = FakeBoard(Fresh_distance=35.0, Grey_distance=60.0)
+    fake.kept = [(time.time(), ["nonsense", 1])]
+
+    async def test(source, until):
+        assert (await until("grey.1.litres"))["grey.1.litres"] == 500
 
     run_with(monkeypatch, fake, Settings(KEY, water="127.0.0.1", **TOTES), test)
 

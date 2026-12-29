@@ -97,6 +97,19 @@ class Bluetooth:
 
 
 @dataclass
+class Backup:
+    folder: str = ""
+    hour: int = 4
+    keep: int = 7
+
+    def __post_init__(self) -> None:
+        if not 0 <= self.hour <= 23:
+            raise ValueError("backup.hour must be 0 to 23")
+        if self.keep < 1:
+            raise ValueError("backup.keep must be at least 1")
+
+
+@dataclass
 class Config:
     source: str = "simulator"
     camp: str = "Camp"
@@ -112,6 +125,7 @@ class Config:
     alerts: Alerts = field(default_factory=Alerts)
     bluetooth: Bluetooth = field(default_factory=Bluetooth)
     boards: Boards = field(default_factory=Boards)
+    backup: Backup = field(default_factory=Backup)
 
     def __post_init__(self) -> None:
         if self.fan.off_c >= self.fan.on_c:
@@ -148,6 +162,12 @@ class Config:
             raise ValueError("boards.box reads one fridge, so equipment.fridges needs one name")
         if boards.water and (len(eq.fresh_totes), len(eq.grey_totes)) != (1, 1):
             raise ValueError("boards.water reads one fresh and one grey tote, so equipment needs one of each")
+
+    @property
+    def database(self) -> Path:
+        # Separate files, so made-up and real readings can never mix.
+        name = "simulated.db" if self.source == "simulator" else "readings.db"
+        return Path(self.data_dir) / name
 
     @property
     def stale_seconds(self) -> float:

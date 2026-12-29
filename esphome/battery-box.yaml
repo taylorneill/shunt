@@ -11,8 +11,33 @@ substitutions:
 packages:
   common: !include common.yaml
 
+# Lets Shunt fetch the readings it missed; see history.h.
+globals:
+  - id: history
+    type: History<4, 100>
+    initial_value: '{{"Box temperature", "Fridge temperature", "Outside air temperature", "Fan"}}'
+
+api:
+  actions:
+    - action: history
+      variables:
+        after: int
+        max_age: int
+      then:
+        - api.respond:
+            data: id(history).page(after, max_age, root);
+
+script:
+  - id: remember
+    then:
+      - lambda: |-
+          id(history).add({id(box_temperature).state, id(fridge_temperature).state,
+                           id(air_temperature).state, id(fan).state ? 1.0f : 0.0f});
+
 esphome:
   name: shunt-box
+  includes:
+    - history.h
 
 wifi:
   reboot_timeout: 0s  # never restart, and stop the fan, because Wi-Fi is down
@@ -41,12 +66,18 @@ sensor:
       - timeout: 60s  # a stuck reading becomes no reading
   - platform: dallas_temp
     one_wire_id: fridge_wire
+    id: fridge_temperature
     name: Fridge temperature
     update_interval: 10s
+    filters:
+      - timeout: 60s
   - platform: dallas_temp
     one_wire_id: air_wire
+    id: air_temperature
     name: Outside air temperature
     update_interval: 10s
+    filters:
+      - timeout: 60s
 
 switch:
   - platform: gpio
@@ -59,6 +90,8 @@ binary_sensor:
   - platform: template
     name: Fan
     lambda: return id(fan).state;
+    on_state:
+      - script.execute: remember  # so a short run of the fan is not missed
 
 interval:
   - interval: 5s
@@ -71,3 +104,6 @@ interval:
           } else if (box <= ${fan_off_c}) {
             if (id(fan).state) id(fan).turn_off();
           }
+  - interval: 30s
+    then:
+      - script.execute: remember

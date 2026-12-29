@@ -58,6 +58,13 @@ box_minutes = 10
 ntfy_url = "https://ntfy.sh"
 ntfy_topic = ""
 
+# A copy of the readings every night. Use a folder on another disk, such as a USB
+# drive, that exists only while the drive is plugged in. Leave it empty for no backup.
+[backup]
+folder = ""            # "/media/pi/BACKUP/shunt"
+hour = 4               # camp time, 0 to 23
+keep = 7               # older copies are deleted
+
 # Run `python -m shunt find` to get the addresses. Keep the same order as the names
 # in [equipment]. Each controller's key is in VictronConnect: open the controller,
 # then the gear icon, the menu, Product info, and Show next to Instant readout

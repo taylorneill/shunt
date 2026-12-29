@@ -10,7 +10,6 @@ The Bluetooth radio is this computer's own, or a relay's (see relay.py).
 
 import asyncio
 import logging
-import threading
 import time
 from contextlib import nullcontext, suppress
 
@@ -24,6 +23,7 @@ from victron_ble.exceptions import AdvertisementKeyMismatchError
 
 from .config import Config
 from .config import Relay as RelaySettings
+from .inbox import Inbox
 
 log = logging.getLogger(__name__)
 
@@ -45,7 +45,17 @@ def is_controller(data: bytes | None) -> bool:
 
 def controller_readings(number: int, charger: SolarCharger, data: bytes) -> dict[str, float]:
     parsed = charger.parse(data)
-    values = {"watts": parsed.get_solar_power(), "today_wh": parsed.get_yield_today()}
+    state, error = parsed.get_charge_state(), parsed.get_charger_error()
+    values = {
+        "watts": parsed.get_solar_power(),
+        "today_wh": parsed.get_yield_today(),
+        # Victron's own numbers, such as 3 bulk, 4 absorption, 5 float; error 0 is none.
+        "charge_state": None if state is None else state.value,
+        "error_code": None if error is None else error.value,
+        "battery_volts": parsed.get_battery_voltage(),
+        "battery_amps": parsed.get_battery_charging_current(),
+        "load_amps": parsed.get_external_device_load(),
+    }
     return _named("solar", number, values)
 
 
@@ -59,7 +69,14 @@ def battery_readings(number: int, sample: BMSSample) -> dict[str, float]:
         "temp_c": temperatures[0] if temperatures[0] is None else temperatures[0].value,
         "volts": sample.get("voltage"),
         "amps": sample.get("current"),
+        "left_ah": sample.get("cycle_charge"),
+        "cycles": sample.get("cycles"),
+        "problem_code": sample.get("problem_code"),
+        "balancing_cells": sample.get("balancer"),  # one bit per cell
+        "heater_on": sample.get("heater"),
     }
+    values |= {f"cell_{n}_volts": v for n, v in enumerate(sample.get("cell_voltages", []), 1)}
+    values |= {f"temp_{n}_c": t.value for n, t in enumerate(temperatures[1:], 2)}
     return _named("battery", number, values)
 
 
@@ -109,18 +126,11 @@ class Bluetooth:
         }
         self._found: dict[str, BLEDevice] = {}
         self._problems: dict[str, str] = {}
-        self._new: dict[str, float] = {}
-        self._lock = threading.Lock()  # step() runs in another thread
+        self.inbox = Inbox()
 
     def step(self, _ts: float, _seconds: float) -> dict[str, float]:
         """Hand over the readings that arrived since the last call."""
-        with self._lock:
-            new, self._new = self._new, {}
-        return new
-
-    def _add(self, readings: dict[str, float]) -> None:
-        with self._lock:
-            self._new.update(readings)
+        return self.inbox.step()
 
     def _report(self, address: str, problem: str | None) -> None:
         """Log a device's state only when it changes, not on every try."""
@@ -137,7 +147,7 @@ class Bluetooth:
             return
         number, charger = self._chargers[address]
         try:
-            self._add(controller_readings(number, charger, data))
+            self.inbox.add(controller_readings(number, charger, data))
         except AdvertisementKeyMismatchError:
             self._report(address, "wrong key, copy it again from VictronConnect")
         except Exception as error:
@@ -155,7 +165,7 @@ class Bluetooth:
             try:
                 async with asyncio.timeout(BATTERY_SECONDS):
                     sample = await ask_battery(self._found[address])
-                self._add(battery_readings(number, sample))
+                self.inbox.add(battery_readings(number, sample))
             except Exception as error:
                 self._report(address, f"found, but could not be read ({error!r})")
             else:

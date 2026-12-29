@@ -193,7 +193,9 @@ def through_fake_relay(monkeypatch, test):
 def test_reads_a_controller_and_a_battery(source, monkeypatch):
     async def test(fake, relay):
         await source.cycle(relay.listen)
-        assert source.step(0, 0) == {
+        readings = source.step(0, 0)
+        assert readings["battery.1.cell_8_volts"] == 3.317 and readings["solar.1.charge_state"] == 4
+        assert readings.items() >= {
             "solar.1.watts": 19,
             "solar.1.today_wh": 30,
             "battery.1.soc_pct": 65,
@@ -202,12 +204,20 @@ def test_reads_a_controller_and_a_battery(source, monkeypatch):
             "battery.1.temp_c": 23,
             "battery.1.volts": 26.556,
             "battery.1.amps": -1.435,
-        }
+        }.items()
         assert fake.connected[0] and not fake.connected[-1]  # it let go of the battery
 
     original = basebms.BleakClient
     through_fake_relay(monkeypatch, test)
     assert basebms.BleakClient is original
+
+
+def test_every_second_of_listening_gives_a_reading(source, monkeypatch):
+    async def test(_fake, relay):
+        await relay.listen(source.on_advertisement, 2.5)
+        assert len([batch for batch in source.inbox.take() if "solar.1.watts" in batch[1]]) == 3
+
+    through_fake_relay(monkeypatch, test)
 
 
 def test_steady_devices_stay_alive_and_silent_ones_do_not(source, monkeypatch):

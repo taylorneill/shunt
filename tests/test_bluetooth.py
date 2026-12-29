@@ -22,6 +22,11 @@ BATTERY = bytes.fromhex(
     "030000005f010000a2"
 )
 
+CELLS = {
+    f"battery.3.cell_{number}_volts": volts
+    for number, volts in enumerate((3.317, 3.319, 3.324, 3.323, 3.32, 3.314, 3.322, 3.317), 1)
+}
+
 
 def addresses(key=KEY):
     return Addresses(
@@ -45,7 +50,15 @@ def advertise(source, address, data=None):
 def test_controller_broadcast_is_decoded(config):
     source = Bluetooth(config)
     advertise(source, "aa:02", CONTROLLER)
-    assert source.step(0, 0) == {"solar.2.watts": 19, "solar.2.today_wh": 30}
+    assert source.step(0, 0) == {
+        "solar.2.watts": 19,
+        "solar.2.today_wh": 30,
+        "solar.2.charge_state": 4,
+        "solar.2.error_code": 0,
+        "solar.2.battery_volts": 13.88,
+        "solar.2.battery_amps": 1.4,
+        "solar.2.load_amps": 0,
+    }
     assert source.step(0, 0) == {}  # each reading is handed over once
 
 
@@ -80,13 +93,20 @@ def test_battery_reply_is_decoded(monkeypatch):
     monkeypatch.setattr(BMS, "_connect", nothing)
     monkeypatch.setattr(BMS, "disconnect", nothing)
     sample = asyncio.run(bluetooth.ask_battery(BLEDevice("BB:01", "PQ-12100", None)))
-    assert bluetooth.battery_readings(3, sample) == {
+    assert bluetooth.battery_readings(3, sample) == CELLS | {
         "battery.3.soc_pct": 65,
         "battery.3.health_pct": 100,
         "battery.3.capacity_ah": 105,
         "battery.3.temp_c": 23,
         "battery.3.volts": 26.556,
         "battery.3.amps": -1.435,
+        "battery.3.left_ah": 68.89,
+        "battery.3.cycles": 3,
+        "battery.3.problem_code": 0,
+        "battery.3.balancing_cells": 0,
+        "battery.3.heater_on": 0,
+        "battery.3.temp_2_c": 22,
+        "battery.3.temp_3_c": -2,
     }
 
 
@@ -137,6 +157,11 @@ def test_page_shows_only_what_bluetooth_covers(config):
     assert set(monitor.store.active_alerts()) >= {"missing.solar.2", "missing.battery.1"}
     history = monitor.summary.history(now, 24)
     assert history["water"] == history["temps"] == []
+    # Everything is stored, but only the dashboard's readings go to its charts.
+    monitor.store.summarize(config.tz)
+    raw = monitor.store._db.execute("SELECT name, mean, count FROM daily JOIN metrics ON id = metric")
+    assert ("solar.1.battery_volts", 13.88, 1) in raw.fetchall()
+    assert "solar.1.battery_volts" not in monitor.store.latest()
     monitor.store.close()
 
 

@@ -22,7 +22,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+parquet = ["pyarrow>=18"]
+dev = ["pytest>=8", "pyarrow>=18"]
 
 [project.scripts]
 shunt = "shunt.__main__:main"

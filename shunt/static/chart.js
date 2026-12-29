@@ -68,10 +68,10 @@ export function chart(card, options) {
   const middle = (i) => new Date((start + (i + 0.5) * step) * 1000);
   const days = (count * step) / 86400;
   const axisTime = new Intl.DateTimeFormat("en-GB", days > 1
-    ? { weekday: "short", timeZone }
+    ? days > 7 ? { day: "numeric", month: "short", timeZone } : { weekday: "short", timeZone }
     : { hour: "2-digit", minute: "2-digit", timeZone });
   const fullTime = new Intl.DateTimeFormat("en-GB",
-    { weekday: "short", hour: "2-digit", minute: "2-digit", timeZone });
+    { weekday: "short", ...(days > 7 && { day: "numeric", month: "short" }), hour: "2-digit", minute: "2-digit", timeZone });
 
   const root = svg("svg", {
     viewBox: `0 0 ${width} ${HEIGHT}`, height: HEIGHT, role: "img",
@@ -88,19 +88,21 @@ export function chart(card, options) {
   }
 
   // Label the hour or midnight nearest each division, in camp time.
+  const dayOf = new Intl.DateTimeFormat("en-GB", { dateStyle: "short", timeZone });
   const hourOf = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone });
   let previous = null;
   let lastX = -Infinity;
   for (let i = 0; i < count; i++) {
     const hour = Number(hourOf.format(middle(i)));
-    const marks = days > 1 ? hour === 0 : hour % 6 === 0;
-    if (marks && hour !== previous && previous !== null && x(i) - lastX > 40) {
+    const division = days > 1 ? dayOf.format(middle(i)) : hour;
+    const marks = days > 1 || hour % 6 === 0;
+    if (marks && division !== previous && previous !== null && x(i) - lastX > 40) {
       const label = days > 1 ? axisTime.format(middle(i)) : `${String(hour).padStart(2, "0")}:00`;
       const edge = x(i) > width - 30 ? "end" : "middle";
       text(label, { x: x(i), y: HEIGHT - 6, "text-anchor": edge });
       lastX = x(i);
     }
-    previous = hour;
+    previous = division;
   }
 
   if (limit) {
