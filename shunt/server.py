@@ -3,21 +3,27 @@
 import asyncio
 import logging
 import time
+from collections import deque
 from pathlib import Path
 
 import aiohttp
 from aiohttp import web
 
 from .alerts import AlertEngine
+from . import backup
 from .auth import COOKIE, SESSION_SECONDS, Auth
 from .config import Config
+from .inbox import MOST
+from .metrics import expected
 from .simulator import Simulator
 from .store import Store
 from .summary import Summary
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
-RANGES = (24, 72, 168)
+RANGES = (24, 72, 168, 720)
+SUMMARY_SECONDS = 300
+BACKUP_CHECK_SECONDS = 600
 BACKFILL_SECONDS = 3 * 86400
 BACKFILL_STEP = 120
 PUBLIC = {"/login", "/style.css"}
@@ -36,21 +42,23 @@ class Monitor:
     def __init__(self, config: Config):
         self.config = config
         Path(config.data_dir).mkdir(parents=True, exist_ok=True)
-        simulated = config.source == "simulator"
-        # Separate files, so made-up and real readings can never mix.
-        name = "simulated.db" if simulated else "readings.db"
-        self.store = Store(Path(config.data_dir) / name)
+        self.store = Store(config.database)
         latest = self.store.latest()
-        if simulated:
+        if config.source == "simulator":
             self.source = Simulator(config, {name: value for name, (_, value) in latest.items()})
         else:
             from .camp import Camp  # only load the device libraries if they are used
 
-            self.source = Camp(config)
+            self.source = Camp(config, latest)
         self.started = time.time()
         self.last = max((ts for ts, _ in latest.values()), default=0)
         self.summary = Summary(config, self.store, self.source)
         self.alerts = AlertEngine(config, self.store, self.source.simulated)
+        self.backup_ok: bool | None = None  # unknown until the first try
+        self._charted = frozenset(expected(config))
+        # Waiting to be stored. Normally emptied at once; kept while the disk refuses.
+        self._samples: deque = deque(maxlen=20_000)
+        self._raw: deque = deque(maxlen=MOST)
 
     def backfill(self, now: float) -> None:
         """Give the simulated camp a past, and cover any time the app was off."""
@@ -60,15 +68,41 @@ class Monitor:
             batches.append((ts, self.source.step(ts, BACKFILL_STEP)))
             ts += BACKFILL_STEP
         self.store.add(batches)
+        self.store.summarize(self.config.tz)
         self.last = ts - BACKFILL_STEP
 
     def sample(self, now: float) -> None:
         elapsed = min(max(0.0, now - self.last), BACKFILL_STEP)
-        self.store.add([(now, self.source.step(now, elapsed))])
+        self._collect(now, self.source.step(now, elapsed))
         self.last = now
+        self.store.record(list(self._samples), list(self._raw))
+        self._samples.clear()
+        self._raw.clear()
         # After a start, give real devices time to report before calling them silent.
         if self.source.simulated or now - self.started > self.config.stale_seconds:
-            self.alerts.update(self.summary.now(now), now)
+            self.alerts.update(self.summary.now(now), now, self.backup_ok)
+
+    def _collect(self, now: float, latest: dict[str, float]) -> None:
+        def charted(readings: dict[str, float]) -> dict[str, float]:
+            return {name: value for name, value in readings.items() if name in self._charted}
+
+        self._samples.append((now, charted(latest)))
+        if self.source.simulated:
+            self._raw.append((now, latest))
+            return
+        for ts, readings, late in self.source.take():
+            self._raw.append((ts, readings))
+            if late:  # it was never the latest, but belongs in the charts
+                self._samples.append((ts, charted(readings)))
+
+    def back_up(self, now: float) -> None:
+        if backup.is_due(self.config, now):
+            try:
+                log.info("Backed up to %s", backup.back_up(self.config, now))
+                self.backup_ok = True
+            except Exception as error:
+                log.warning("Could not back up, will retry: %s", error)
+                self.backup_ok = False
 
     def state(self) -> dict:
         state = self.summary.now(time.time())
@@ -85,6 +119,19 @@ class Monitor:
             except Exception:
                 log.exception("Could not take readings")
             await asyncio.sleep(self.config.sample_seconds)
+
+    async def summarize_forever(self) -> None:
+        while True:
+            try:
+                await asyncio.to_thread(self.store.summarize, self.config.tz)
+            except Exception:
+                log.exception("Could not sum up the readings")
+            await asyncio.sleep(SUMMARY_SECONDS)
+
+    async def back_up_forever(self) -> None:
+        while True:
+            await asyncio.to_thread(self.back_up, time.time())
+            await asyncio.sleep(BACKUP_CHECK_SECONDS)
 
     async def send_forever(self) -> None:
         async with aiohttp.ClientSession() as session:
@@ -184,7 +231,11 @@ async def serve(config: Config) -> None:
             log.info("Outside view, with login: port %d", config.remote_port)
         else:
             log.info("Outside view is off. Run `python -m shunt set-password` to allow it.")
-        jobs = [monitor.sample_forever(), monitor.send_forever()]
+        jobs = [monitor.sample_forever(), monitor.send_forever(), monitor.summarize_forever()]
+        if config.backup.folder:
+            jobs.append(monitor.back_up_forever())
+        else:
+            log.info("Backups are off. Set a folder under [backup] in config.toml.")
         if not monitor.source.simulated:
             jobs.append(monitor.source.run())
         await asyncio.gather(*jobs)

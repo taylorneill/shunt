@@ -128,13 +128,16 @@ class AlertEngine:
         self.notify = bool(config.alerts.ntfy_topic)
         self._bad_since: dict[str, float] = {}
 
-    def update(self, state: dict, now: float) -> None:
+    def update(self, state: dict, now: float, backup_ok: bool | None = None) -> None:
         active = self.store.active_alerts()
         found = list(checks(self.config, state))
         missing = state["missing"]
         for device, label in missing.items():
             title = f"{label} stopped reporting"
             found.append(Check(f"missing.{device}", title, "Check its power and connection.", True))
+        if self.config.backup.folder:
+            body = f"Check the drive at {self.config.backup.folder}."
+            found.append(Check("backup", "The nightly backup failed", body, None if backup_ok is None else not backup_ok))
         # Devices that report again, or were removed from the settings.
         for key in active.keys() - {check.key for check in found}:
             found.append(Check(key, active[key]["title"], "No longer a problem.", False))

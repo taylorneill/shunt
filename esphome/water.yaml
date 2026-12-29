@@ -7,6 +7,24 @@ packages:
 
 esphome:
   name: shunt-water
+  includes:
+    - history.h
+
+# Lets Shunt fetch the readings it missed; see history.h.
+api:
+  actions:
+    - action: history
+      variables:
+        after: int
+        max_age: int
+      then:
+        - api.respond:
+            data: water_history().page(after, max_age, root);
+
+interval:
+  - interval: 30s
+    then:
+      - lambda: "water_history().add({id(fresh_distance).state, id(grey_distance).state});"
 
 uart:
   - id: fresh_wire
@@ -21,6 +39,7 @@ uart:
 sensor:
   - platform: a02yyuw
     uart_id: fresh_wire
+    id: fresh_distance
     name: Fresh distance
     unit_of_measurement: cm
     accuracy_decimals: 1
@@ -30,8 +49,10 @@ sensor:
           send_every: 15
           send_first_at: 15
       - multiply: 0.1
+      - timeout: 60s  # a silent sensor becomes no reading
   - platform: a02yyuw
     uart_id: grey_wire
+    id: grey_distance
     name: Grey distance
     unit_of_measurement: cm
     accuracy_decimals: 1

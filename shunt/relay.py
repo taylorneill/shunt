@@ -53,16 +53,22 @@ class Relay:
         self._manager.async_stop()
 
     async def listen(self, callback, seconds: float) -> None:
-        """Pass on the latest broadcast of every device heard in the next while.
+        """Pass on what every device broadcasts in the next while, once a second each.
 
         This reads the history instead of subscribing, because a subscription first
         replays old broadcasts and then skips repeats: a silent device would look
         alive, and one with steady readings would look silent.
         """
-        started = time.monotonic()
-        await asyncio.sleep(seconds)
-        if not self._manager.async_scanner_count():
-            raise ConnectionError(f"no answer from the relay at {self.address}")
-        for info in list(self._manager.async_discovered_service_info(True)):
-            if info.time >= started:
-                callback(info.device, info.advertisement)
+        since = time.monotonic()
+        end = since + seconds
+        while True:
+            await asyncio.sleep(max(0, min(1, end - time.monotonic())))
+            until = time.monotonic()
+            if not self._manager.async_scanner_count():
+                raise ConnectionError(f"no answer from the relay at {self.address}")
+            for info in list(self._manager.async_discovered_service_info(True)):
+                if since <= info.time < until:
+                    callback(info.device, info.advertisement)
+            if until >= end:
+                return
+            since = until
