@@ -136,8 +136,33 @@ def test_one_bad_battery_does_not_stop_the_others(config, monkeypatch):
     assert source.step(0, 0) == {"battery.2.soc_pct": 50, "battery.4.soc_pct": 50}
 
 
+def test_interrupted_battery_is_released(monkeypatch):
+    cancelled = []
+    manager = SimpleNamespace(
+        central_manager=SimpleNamespace(cancelPeripheralConnection_=cancelled.append)
+    )
+
+    async def hang(*_args):
+        await asyncio.sleep(10)
+
+    monkeypatch.setattr("aiobmsble.basebms.BleakClient", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(BMS, "_connect", hang)
+    monkeypatch.setattr(BMS, "disconnect", hang)
+    monkeypatch.setattr(bluetooth, "DISCONNECT_SECONDS", 0.01)
+    monkeypatch.setattr(bluetooth.sys, "platform", "darwin")
+
+    async def interrupt():
+        async with asyncio.timeout(0.01):
+            await bluetooth.ask_battery(BLEDevice("BB:01", "PQ-12100", ("battery", manager)))
+
+    with pytest.raises(TimeoutError):
+        asyncio.run(asyncio.wait_for(interrupt(), 2))
+    assert cancelled == ["battery"]
+
+
 def test_silent_batteries_do_not_make_the_controllers_look_stale(config):
-    slowest = bluetooth.LISTEN_SECONDS + bluetooth.BATTERY_SECONDS * len(config.equipment.batteries)
+    per_battery = bluetooth.BATTERY_SECONDS + bluetooth.DISCONNECT_SECONDS
+    slowest = bluetooth.LISTEN_SECONDS + per_battery * len(config.equipment.batteries)
     assert slowest + config.sample_seconds < config.stale_seconds
 
 

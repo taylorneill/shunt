@@ -10,6 +10,7 @@ The Bluetooth radio is this computer's own, or a relay's (see relay.py).
 
 import asyncio
 import logging
+import sys
 import time
 from contextlib import nullcontext, suppress
 
@@ -33,7 +34,8 @@ BATTERY_NAMES = ("PQ-", "P-")
 LISTEN_SECONDS = 10
 # Low enough that eight silent batteries in a row do not delay the controllers
 # until their last readings count as stale (see Config.stale_seconds).
-BATTERY_SECONDS = 15
+BATTERY_SECONDS = 12
+DISCONNECT_SECONDS = 3
 CYCLE_SECONDS = 30
 
 
@@ -91,7 +93,22 @@ async def ask_battery(device: BLEDevice) -> BMSSample:
         return await bms.async_update()
     finally:
         with suppress(Exception):
-            await bms.disconnect()
+            async with asyncio.timeout(DISCONNECT_SECONDS):
+                await bms.disconnect()
+        with suppress(Exception):
+            drop_connection(device)
+
+
+def drop_connection(device: BLEDevice) -> None:
+    """Cancel a connection attempt that was interrupted partway.
+
+    On a Mac, bleak leaves such an attempt running. It succeeds later with nobody to
+    close it, and a connected battery stops announcing itself, so it could not be
+    found again until Shunt restarted. Does nothing if there is no connection.
+    """
+    if sys.platform == "darwin":
+        peripheral, manager = device.details
+        manager.central_manager.cancelPeripheralConnection_(peripheral)
 
 
 async def listen(callback, seconds: float) -> None:
